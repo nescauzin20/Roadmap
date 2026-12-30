@@ -33,6 +33,10 @@
       user-select: none;
     }
 
+    body.modal-open #viewport {
+      pointer-events: none;
+    }
+
     .topbar {
       position: fixed;
       top: 12px;
@@ -318,6 +322,7 @@
       border: 1px solid var(--border);
       border-radius: 16px;
       box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+      outline: none;
     }
 
     .modal-banner {
@@ -619,48 +624,15 @@
       nodes: [
         {
           id: "1",
-          nome: "Core",
-          titulo: "Project Base",
+          nome: "PLANS",
+          titulo: "PLANS RC",
           status: "working",
-          resumo: "Core structure and main systems are running.",
+          resumo: "ROOMS CREATOR PLANS RELEASE",
           descricao: "",
           x: 100,
           y: 220,
-          conexoes: ["2", "3"]
-        },
-        {
-          id: "2",
-          nome: "UI",
-          titulo: "UI & Cards System",
-          status: "inprogress",
-          resumo: "Refining interface modules and layout.",
-          descricao: "Currently refactoring components and improving mobile responsiveness.",
-          x: 450,
-          y: 120,
-          conexoes: ["4"]
-        },
-        {
-          id: "3",
-          nome: "Features",
-          titulo: "Upcoming Mechanics",
-          status: "later",
-          resumo: "Planned for a future update.",
-          descricao: "",
-          x: 450,
-          y: 380,
-          conexoes: ["4"]
-        },
-        {
-          id: "4",
-          nome: "Release",
-          titulo: "Next Milestone",
-          status: "almost",
-          resumo: "Almost ready for testing.",
-          descricao: "",
-          x: 800,
-          y: 240,
           conexoes: []
-        }
+        },
       ]
     };
 
@@ -931,6 +903,7 @@
     }
 
     viewport.addEventListener("pointerdown", (e) => {
+      if (document.body.classList.contains("modal-open")) return;
       isPanning = true;
       panStartX = e.clientX - panX;
       panStartY = e.clientY - panY;
@@ -948,6 +921,7 @@
     window.addEventListener("blur", () => { isPanning = false; });
 
     viewport.addEventListener("wheel", (e) => {
+      if (document.body.classList.contains("modal-open")) return;
       e.preventDefault();
       const delta = e.deltaY > 0 ? 0.92 : 1.08;
       setZoom(scale * delta);
@@ -958,7 +932,7 @@
     document.getElementById("btn-focus-first").addEventListener("click", focusFirstCard);
 
     btnLogin.addEventListener("click", () => {
-      document.getElementById("login-modal").classList.add("open");
+      openModal("login-modal");
     });
 
     document.getElementById("btn-submit-login").addEventListener("click", async () => {
@@ -1019,14 +993,13 @@
       document.getElementById("f-desc").value = "";
       document.getElementById("f-full-desc").value = "";
       renderLinksCheckboxes(null, []);
-      document.getElementById("form-modal").classList.add("open");
+      openModal("form-modal");
     });
 
     document.getElementById("btn-open-edit").addEventListener("click", () => {
       if (!isAdmin) return;
       const node = roadmapData.nodes.find(n => n.id === activeDetailId);
       if (!node) return;
-      closeModals();
       editingOriginalId = node.id;
       document.getElementById("form-title").textContent = `Edit Card (${node.id})`;
       document.getElementById("f-id").value = node.id;
@@ -1036,7 +1009,7 @@
       document.getElementById("f-desc").value = node.resumo || "";
       document.getElementById("f-full-desc").value = node.descricao || "";
       renderLinksCheckboxes(node.id, node.conexoes || []);
-      document.getElementById("form-modal").classList.add("open");
+      openModal("form-modal");
     });
 
     document.getElementById("btn-delete-card").addEventListener("click", async () => {
@@ -1115,11 +1088,32 @@
       badge.textContent = STATUS_LABEL[st];
       badge.style.background = STATUS_COLOR[st] || "#98a2b3";
       badge.style.color = (st === "working" || st === "bugs" || st === "almost") ? "#0b0f14" : "#fff";
-      document.getElementById("detail-modal").classList.add("open");
+      openModal("detail-modal");
+    }
+
+    function openModal(id) {
+      isPanning = false;
+      document.querySelectorAll(".modal-backdrop").forEach(m => m.classList.remove("open"));
+
+      const backdrop = document.getElementById(id);
+      if (!backdrop) return;
+      const modalBox = backdrop.querySelector(".modal");
+
+      backdrop.classList.add("open");
+      document.body.classList.add("modal-open");
+
+      window.scrollTo({ top: 0, behavior: "instant" });
+      backdrop.scrollTop = 0;
+      if (modalBox) {
+        modalBox.scrollTop = 0;
+        modalBox.setAttribute("tabindex", "-1");
+        modalBox.focus({ preventScroll: false });
+      }
     }
 
     window.closeModals = function () {
       document.querySelectorAll(".modal-backdrop").forEach(m => m.classList.remove("open"));
+      document.body.classList.remove("modal-open");
     };
 
     function showToast(msg) {
