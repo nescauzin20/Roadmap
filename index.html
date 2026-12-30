@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Interactive Roadmap — Live Sync</title>
+  <title>plans - rooms creator</title>
   <style>
     :root {
       --bg: #0f1115;
@@ -14,10 +14,11 @@
       --muted: #98a2b3;
       --border: #2a3240;
 
-      --done: #22c55e;
-      --doing: #3b82f6;
-      --todo: #a855f7;
-      --blocked: #ef4444;
+      --working: #22c55e;
+      --bugs: #f59e0b;
+      --later: #a855f7;
+      --almost: #06b6d4;
+      --inprogress: #3b82f6;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -77,8 +78,8 @@
     .legend {
       display: flex;
       flex-wrap: wrap;
-      gap: 8px;
-      font-size: 12px;
+      gap: 10px;
+      font-size: 11.5px;
       color: var(--muted);
     }
 
@@ -182,7 +183,7 @@
       stroke-linecap: round;
     }
 
-    .rope-doing {
+    .rope-animated {
       stroke-dasharray: 9 7;
       animation: dash 1.2s linear infinite;
     }
@@ -191,7 +192,7 @@
 
     .card {
       position: absolute;
-      width: 240px;
+      width: 245px;
       background: var(--surface);
       border: 2px solid var(--border);
       border-radius: 14px;
@@ -223,12 +224,18 @@
       z-index: 3;
     }
 
-    .card-img {
+    .card-banner {
       width: 100%;
-      height: 120px;
-      object-fit: cover;
-      display: block;
-      background: #0b0d11;
+      height: 76px;
+      display: flex;
+      align-items: flex-end;
+      justify-content: flex-end;
+      padding: 10px 12px;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.92);
     }
 
     .card-body { padding: 12px; }
@@ -264,14 +271,25 @@
       color: var(--text);
     }
 
-    .status-concluido { border-color: var(--done); }
-    .status-concluido .badge { background: var(--done); }
-    .status-andamento { border-color: var(--doing); }
-    .status-andamento .badge { background: var(--doing); color: #fff; }
-    .status-pendente { border-color: var(--todo); }
-    .status-pendente .badge { background: var(--todo); color: #fff; }
-    .status-bloqueado { border-color: var(--blocked); }
-    .status-bloqueado .badge { background: var(--blocked); color: #fff; }
+    .status-working { border-color: var(--working); }
+    .status-working .card-banner { background: linear-gradient(135deg, #166534, #22c55e); }
+    .status-working .badge { background: var(--working); color: #052e16; }
+
+    .status-bugs { border-color: var(--bugs); }
+    .status-bugs .card-banner { background: linear-gradient(135deg, #92400e, #f59e0b); }
+    .status-bugs .badge { background: var(--bugs); color: #1c1917; }
+
+    .status-later { border-color: var(--later); }
+    .status-later .card-banner { background: linear-gradient(135deg, #581c87, #a855f7); }
+    .status-later .badge { background: var(--later); color: #fff; }
+
+    .status-almost { border-color: var(--almost); }
+    .status-almost .card-banner { background: linear-gradient(135deg, #155e75, #06b6d4); }
+    .status-almost .badge { background: var(--almost); color: #082f49; }
+
+    .status-inprogress { border-color: var(--inprogress); }
+    .status-inprogress .card-banner { background: linear-gradient(135deg, #1d4ed8, #3b82f6); }
+    .status-inprogress .badge { background: var(--inprogress); color: #fff; }
 
     .modal-backdrop {
       position: fixed;
@@ -287,8 +305,9 @@
     .modal-backdrop.open { display: flex; }
 
     .modal {
+      position: relative;
       width: 100%;
-      max-width: 480px;
+      max-width: 500px;
       max-height: 90vh;
       overflow-y: auto;
       background: var(--surface);
@@ -297,11 +316,28 @@
       box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
     }
 
-    .modal img {
+    .modal-banner {
       width: 100%;
-      height: 190px;
-      object-fit: cover;
-      background: #0b0d11;
+      height: 84px;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      padding: 12px 14px;
+    }
+
+    .modal-close-x {
+      background: rgba(0, 0, 0, 0.35);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      color: #fff;
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      padding: 0;
+      font-size: 16px;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
     }
 
     .modal-content {
@@ -315,6 +351,30 @@
       font-size: 14px;
       color: var(--muted);
       line-height: 1.5;
+    }
+
+    .full-desc-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      margin-top: 4px;
+    }
+
+    .full-desc-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    .full-desc-text {
+      font-size: 13.5px;
+      color: var(--text);
+      line-height: 1.55;
+      white-space: pre-wrap;
     }
 
     .modal label.field {
@@ -391,15 +451,16 @@
 
   <header class="topbar">
     <div class="brand">
-      <span>🧵 Interactive Roadmap</span>
+      <span>plans - rooms creator</span>
       <span class="sync-pill" id="sync-status">Live (Visitor)</span>
     </div>
 
     <div class="legend">
-      <span><i class="dot" style="background: var(--done)"></i> Done</span>
-      <span><i class="dot" style="background: var(--doing)"></i> In progress</span>
-      <span><i class="dot" style="background: var(--todo)"></i> Pending</span>
-      <span><i class="dot" style="background: var(--blocked)"></i> Blocked</span>
+      <span><i class="dot" style="background: var(--working)"></i> ✅ feature working</span>
+      <span><i class="dot" style="background: var(--bugs)"></i> ⚠️ feature with bugs</span>
+      <span><i class="dot" style="background: var(--later)"></i> ⏳ work in the feature later</span>
+      <span><i class="dot" style="background: var(--almost)"></i> ⌛ feature almost finished</span>
+      <span><i class="dot" style="background: var(--inprogress)"></i> 🛠️ working in the feature</span>
     </div>
 
     <div class="controls">
@@ -423,8 +484,11 @@
   <div class="modal-backdrop" id="login-modal">
     <div class="modal">
       <div class="modal-content">
-        <h2 style="font-size: 18px;">Admin Login</h2>
-        <p>Only the authorized Firestore account can create, move, edit, or delete cards.</p>
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <h2 style="font-size: 18px;">Admin Login</h2>
+          <button class="modal-close-x" type="button" onclick="closeModals()">✕</button>
+        </div>
+        <p>Only authorized Firestore accounts can create, move, edit, or delete cards.</p>
         <label class="field">Email
           <input id="login-email" type="email" placeholder="admin@email.com" />
         </label>
@@ -432,8 +496,8 @@
           <input id="login-password" type="password" placeholder="••••••••" />
         </label>
         <div class="modal-actions">
-          <button onclick="closeModals()">Cancel</button>
-          <button class="primary" id="btn-submit-login">Sign In</button>
+          <button type="button" onclick="closeModals()">Cancel</button>
+          <button type="button" class="primary" id="btn-submit-login">Sign In</button>
         </div>
       </div>
     </div>
@@ -442,7 +506,9 @@
   <!-- Details Modal -->
   <div class="modal-backdrop" id="detail-modal">
     <div class="modal">
-      <img id="m-img" src="" alt="" />
+      <div class="modal-banner" id="m-banner">
+        <button class="modal-close-x" type="button" onclick="closeModals()">✕</button>
+      </div>
       <div class="modal-content">
         <div class="card-meta">
           <span class="card-name" id="m-name"></span>
@@ -450,12 +516,18 @@
         </div>
         <h2 id="m-title" style="font-size: 20px;"></h2>
         <p id="m-desc"></p>
+
+        <div class="full-desc-box" id="m-full-desc-box" style="display: none;">
+          <div class="full-desc-label">Full Description</div>
+          <div class="full-desc-text" id="m-full-desc"></div>
+        </div>
+
         <div class="modal-actions">
           <div style="display:flex; gap:8px;" class="admin-only">
-            <button id="btn-open-edit">✏️ Edit</button>
-            <button id="btn-delete-card" class="danger">🗑️ Delete</button>
+            <button type="button" id="btn-open-edit">✏️ Edit</button>
+            <button type="button" id="btn-delete-card" class="danger">🗑️ Delete</button>
           </div>
-          <button onclick="closeModals()">Close</button>
+          <button type="button" onclick="closeModals()">Close</button>
         </div>
       </div>
     </div>
@@ -465,7 +537,10 @@
   <div class="modal-backdrop" id="form-modal">
     <div class="modal">
       <div class="modal-content">
-        <h2 id="form-title" style="font-size: 18px;">Add New Card</h2>
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <h2 id="form-title" style="font-size: 18px;">Add New Card</h2>
+          <button class="modal-close-x" type="button" onclick="closeModals()">✕</button>
+        </div>
         <label class="field">ID (unique, no spaces)
           <input id="f-id" placeholder="e.g. n5" />
         </label>
@@ -473,28 +548,29 @@
           <input id="f-name" placeholder="e.g. Phase 03" />
         </label>
         <label class="field">Title
-          <input id="f-title" placeholder="e.g. Save System" />
+          <input id="f-title" placeholder="e.g. Room Editor" />
         </label>
-        <label class="field">Image URL
-          <input id="f-img" placeholder="https://picsum.photos/400/220" />
-        </label>
-        <label class="field">Status
+        <label class="field">Status (sets card color)
           <select id="f-status">
-            <option value="pendente">Pending</option>
-            <option value="andamento">In progress</option>
-            <option value="concluido">Done</option>
-            <option value="bloqueado">Blocked</option>
+            <option value="working">✅ feature working</option>
+            <option value="bugs">⚠️ feature with bugs</option>
+            <option value="later">⏳ work in the feature later</option>
+            <option value="almost">⌛ feature almost finished</option>
+            <option value="inprogress">🛠️ working in the feature</option>
           </select>
         </label>
         <label class="field">Connect ropes to other cards
           <div id="f-links-box" class="links-box"></div>
         </label>
         <label class="field">Summary
-          <textarea id="f-desc" rows="2" placeholder="What this card is about..."></textarea>
+          <textarea id="f-desc" rows="2" placeholder="Short summary of the feature..."></textarea>
+        </label>
+        <label class="field">Full Description (optional)
+          <textarea id="f-full-desc" rows="4" placeholder="Extra details, notes, changelog, known bugs..."></textarea>
         </label>
         <div class="modal-actions">
-          <button onclick="closeModals()">Cancel</button>
-          <button class="primary" id="btn-save-form">Save to Cloud</button>
+          <button type="button" onclick="closeModals()">Cancel</button>
+          <button type="button" class="primary" id="btn-save-form">Save to Cloud</button>
         </div>
       </div>
     </div>
@@ -527,38 +603,99 @@
       measurementId: "G-5CGRNMJ45K"
     };
 
-    const ADMIN_EMAIL = "kaio132180@gmail.com";
+    const ADMIN_EMAILS = [
+      "kaio132180@gmail.com"
+    ];
+
     const ROADMAP_DOC_REF_PATH = ["roadmaps", "principal"];
 
     const DEFAULT_DATA = {
       nodes: [
         {
           id: "n1",
-          nome: "Phase 01",
-          titulo: "Roadmap",
-          imagem: "https://picsum.photos/seed/base/400/220",
-          status: "concluido",
-          resumo: "roadmap complete.",
+          nome: "Core",
+          titulo: "Project Base",
+          status: "working",
+          resumo: "Core structure and main systems are running.",
+          descricao: "",
           x: 100,
-          y: 200,
+          y: 220,
           conexoes: ["n2", "n3"]
         },
+        {
+          id: "n2",
+          nome: "UI",
+          titulo: "UI & Cards System",
+          status: "inprogress",
+          resumo: "Refining interface modules and layout.",
+          descricao: "Currently refactoring components and improving mobile responsiveness.",
+          x: 450,
+          y: 120,
+          conexoes: ["n4"]
+        },
+        {
+          id: "n3",
+          nome: "Features",
+          titulo: "Upcoming Mechanics",
+          status: "later",
+          resumo: "Planned for a future update.",
+          descricao: "",
+          x: 450,
+          y: 380,
+          conexoes: ["n4"]
+        },
+        {
+          id: "n4",
+          nome: "Release",
+          titulo: "Next Milestone",
+          status: "almost",
+          resumo: "Almost ready for testing.",
+          descricao: "",
+          x: 800,
+          y: 240,
+          conexoes: []
+        }
       ]
     };
 
     const STATUS_LABEL = {
-      concluido: "Done",
-      andamento: "In progress",
-      pendente: "Pending",
-      bloqueado: "Blocked"
+      working: "✅ feature working",
+      bugs: "⚠️ feature with bugs",
+      later: "⏳ work in the feature later",
+      almost: "⌛ feature almost finished",
+      inprogress: "🛠️ working in the feature",
+      // Fallback para cards antigos que ainda tenham os nomes em português no Firestore
+      concluido: "✅ feature working",
+      andamento: "🛠️ working in the feature",
+      pendente: "⏳ work in the feature later",
+      bloqueado: "⚠️ feature with bugs"
     };
 
     const STATUS_COLOR = {
-      concluido: "#22c55e",
-      andamento: "#3b82f6",
-      pendente: "#a855f7",
-      bloqueado: "#ef4444"
+      working: "#22c55e",
+      bugs: "#f59e0b",
+      later: "#a855f7",
+      almost: "#06b6d4",
+      inprogress: "#3b82f6"
     };
+
+    const STATUS_GRADIENT = {
+      working: "linear-gradient(135deg, #166534, #22c55e)",
+      bugs: "linear-gradient(135deg, #92400e, #f59e0b)",
+      later: "linear-gradient(135deg, #581c87, #a855f7)",
+      almost: "linear-gradient(135deg, #155e75, #06b6d4)",
+      inprogress: "linear-gradient(135deg, #1d4ed8, #3b82f6)"
+    };
+
+    function normalizeStatus(status) {
+      const map = {
+        concluido: "working",
+        andamento: "inprogress",
+        pendente: "later",
+        bloqueado: "bugs"
+      };
+      return STATUS_COLOR[status] ? status : (map[status] || "later");
+    }
 
     const app = initializeApp(FIREBASE_CONFIG);
     const auth = getAuth(app);
@@ -595,7 +732,8 @@
     });
 
     onAuthStateChanged(auth, (user) => {
-      isAdmin = Boolean(user && user.email === ADMIN_EMAIL);
+      const userEmail = user?.email?.toLowerCase() || "";
+      isAdmin = Boolean(user && ADMIN_EMAILS.map(e => e.toLowerCase()).includes(userEmail));
       document.body.classList.toggle("is-admin", isAdmin);
       btnLogin.style.display = isAdmin ? "none" : "inline-flex";
 
@@ -613,7 +751,7 @@
 
     async function saveCloud(msg = "Saved for everyone!") {
       if (!isAdmin) {
-        showToast("Only the admin can save.");
+        showToast("Only an admin can save.");
         return;
       }
       await setDoc(roadmapDoc, {
@@ -626,19 +764,20 @@
     function render() {
       cardsLayer.innerHTML = "";
       roadmapData.nodes.forEach(node => {
+        const st = normalizeStatus(node.status);
         const el = document.createElement("div");
-        el.className = `card status-${node.status}`;
+        el.className = `card status-${st}`;
         el.dataset.id = node.id;
         el.style.left = `${node.x}px`;
         el.style.top = `${node.y}px`;
 
         el.innerHTML = `
           <div class="pin"></div>
-          <img class="card-img" src="${node.imagem}" alt="${node.titulo}" draggable="false" />
+          <div class="card-banner">${STATUS_LABEL[st]}</div>
           <div class="card-body">
             <div class="card-meta">
               <span class="card-name">${node.nome}</span>
-              <span class="badge">${STATUS_LABEL[node.status] || node.status}</span>
+              <span class="badge">#${node.id}</span>
             </div>
             <div class="card-title">${node.titulo}</div>
           </div>
@@ -657,13 +796,14 @@
 
       roadmapData.nodes.forEach(from => {
         if (!from.conexoes) return;
+        const st = normalizeStatus(from.status);
         from.conexoes.forEach(targetId => {
           const to = byId[targetId];
           if (!to) return;
 
-          const x1 = from.x + 120;
+          const x1 = from.x + 122;
           const y1 = from.y + 14;
-          const x2 = to.x + 120;
+          const x2 = to.x + 122;
           const y2 = to.y + 14;
 
           const dist = Math.hypot(x2 - x1, y2 - y1);
@@ -672,7 +812,7 @@
           const cy = (y1 + y2) / 2 + sag;
 
           const d = `M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}`;
-          const color = STATUS_COLOR[from.status] || "#98a2b3";
+          const color = STATUS_COLOR[st] || "#98a2b3";
 
           const shadow = document.createElementNS("http://www.w3.org/2000/svg", "path");
           shadow.setAttribute("d", d);
@@ -682,7 +822,7 @@
           const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
           path.setAttribute("d", d);
           path.setAttribute("stroke", color);
-          path.setAttribute("class", `rope-path ${from.status === "andamento" ? "rope-doing" : ""}`);
+          path.setAttribute("class", `rope-path ${st === "inprogress" || st === "almost" ? "rope-animated" : ""}`);
           ropesSvg.appendChild(path);
         });
       });
@@ -823,9 +963,9 @@
       document.getElementById("f-id").value = `n${roadmapData.nodes.length + 1}`;
       document.getElementById("f-name").value = "";
       document.getElementById("f-title").value = "";
-      document.getElementById("f-img").value = "";
-      document.getElementById("f-status").value = "pendente";
+      document.getElementById("f-status").value = "later";
       document.getElementById("f-desc").value = "";
+      document.getElementById("f-full-desc").value = "";
       renderLinksCheckboxes(null, []);
       document.getElementById("form-modal").classList.add("open");
     });
@@ -840,9 +980,9 @@
       document.getElementById("f-id").value = node.id;
       document.getElementById("f-name").value = node.nome;
       document.getElementById("f-title").value = node.titulo;
-      document.getElementById("f-img").value = node.imagem;
-      document.getElementById("f-status").value = node.status;
-      document.getElementById("f-desc").value = node.resumo;
+      document.getElementById("f-status").value = normalizeStatus(node.status);
+      document.getElementById("f-desc").value = node.resumo || "";
+      document.getElementById("f-full-desc").value = node.descricao || "";
       renderLinksCheckboxes(node.id, node.conexoes || []);
       document.getElementById("form-modal").classList.add("open");
     });
@@ -867,18 +1007,18 @@
       if (!isAdmin) return;
       const rawId = document.getElementById("f-id").value.trim().replace(/\s+/g, "_");
       const id = rawId || `n${Date.now()}`;
-      const nome = document.getElementById("f-name").value.trim() || "Phase";
+      const nome = document.getElementById("f-name").value.trim() || "Feature";
       const titulo = document.getElementById("f-title").value.trim() || "Untitled";
-      const imagem = document.getElementById("f-img").value.trim() || `https://picsum.photos/seed/${id}/400/220`;
       const status = document.getElementById("f-status").value;
-      const resumo = document.getElementById("f-desc").value.trim() || "No description yet.";
+      const resumo = document.getElementById("f-desc").value.trim() || "No summary yet.";
+      const descricao = document.getElementById("f-full-desc").value.trim();
       const conexoes = [...document.querySelectorAll("#f-links-box input:checked")].map(i => i.value);
 
       if (editingOriginalId) {
         const idx = roadmapData.nodes.findIndex(n => n.id === editingOriginalId);
         if (idx !== -1) {
           const prev = roadmapData.nodes[idx];
-          roadmapData.nodes[idx] = { ...prev, id, nome, titulo, imagem, status, resumo, conexoes };
+          roadmapData.nodes[idx] = { ...prev, id, nome, titulo, status, resumo, descricao, conexoes };
           if (editingOriginalId !== id) {
             roadmapData.nodes.forEach(n => {
               n.conexoes = (n.conexoes || []).map(c => c === editingOriginalId ? id : c);
@@ -893,7 +1033,7 @@
           return;
         }
         roadmapData.nodes.push({
-          id, nome, titulo, imagem, status, resumo, conexoes,
+          id, nome, titulo, status, resumo, descricao, conexoes,
           x: Math.round(-panX / scale + 180),
           y: Math.round(-panY / scale + 180)
         });
@@ -904,14 +1044,25 @@
 
     function openDetailModal(node) {
       activeDetailId = node.id;
-      document.getElementById("m-img").src = node.imagem;
+      const st = normalizeStatus(node.status);
+      document.getElementById("m-banner").style.background = STATUS_GRADIENT[st] || "#2a3240";
       document.getElementById("m-name").textContent = `${node.nome} · #${node.id}`;
       document.getElementById("m-title").textContent = node.titulo;
-      document.getElementById("m-desc").textContent = node.resumo;
+      document.getElementById("m-desc").textContent = node.resumo || "No summary yet.";
+
+      const fullDescBox = document.getElementById("m-full-desc-box");
+      const fullDescText = document.getElementById("m-full-desc");
+      if (node.descricao && node.descricao.trim() !== "") {
+        fullDescText.textContent = node.descricao;
+        fullDescBox.style.display = "block";
+      } else {
+        fullDescBox.style.display = "none";
+      }
+
       const badge = document.getElementById("m-badge");
-      badge.textContent = STATUS_LABEL[node.status] || node.status;
-      badge.style.background = STATUS_COLOR[node.status] || "#98a2b3";
-      badge.style.color = node.status === "concluido" ? "#0b0f14" : "#fff";
+      badge.textContent = STATUS_LABEL[st];
+      badge.style.background = STATUS_COLOR[st] || "#98a2b3";
+      badge.style.color = (st === "working" || st === "bugs" || st === "almost") ? "#0b0f14" : "#fff";
       document.getElementById("detail-modal").classList.add("open");
     }
 
