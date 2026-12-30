@@ -28,7 +28,7 @@
       background: var(--bg);
       color: var(--text);
       overflow: hidden;
-      height: 100vh;
+      height: 100dvh;
       width: 100vw;
       user-select: none;
     }
@@ -300,15 +300,19 @@
       justify-content: center;
       z-index: 200;
       padding: 16px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      touch-action: pan-y;
     }
 
     .modal-backdrop.open { display: flex; }
 
     .modal {
       position: relative;
+      margin: auto;
       width: 100%;
       max-width: 500px;
-      max-height: 90vh;
+      max-height: calc(100dvh - 32px);
       overflow-y: auto;
       background: var(--surface);
       border: 1px solid var(--border);
@@ -464,12 +468,14 @@
     </div>
 
     <div class="controls">
-      <button id="btn-edit" class="admin-only">🔒 Visitor Mode</button>
-      <button id="btn-add" class="admin-only">➕ New Card</button>
-      <button id="btn-reset-data" class="danger admin-only">↺ Reset Default</button>
-      <button id="btn-reset">🎯 Center</button>
-      <button id="btn-login">🔑 Admin Login</button>
-      <button id="btn-logout" class="admin-only">🚪 Logout</button>
+      <button id="btn-edit" class="admin-only" type="button">🔒 Visitor Mode</button>
+      <button id="btn-add" class="admin-only" type="button">➕ New Card</button>
+      <button id="btn-reset-data" class="danger admin-only" type="button">↺ Reset Default</button>
+      <button id="btn-zoom-out" type="button">🔍-</button>
+      <button id="btn-zoom-in" type="button">🔍+</button>
+      <button id="btn-focus-first" type="button">🎯 Card #1</button>
+      <button id="btn-login" type="button">🔑 Admin Login</button>
+      <button id="btn-logout" class="admin-only" type="button">🚪 Logout</button>
     </div>
   </header>
 
@@ -542,7 +548,7 @@
           <button class="modal-close-x" type="button" onclick="closeModals()">✕</button>
         </div>
         <label class="field">ID (unique, no spaces)
-          <input id="f-id" placeholder="e.g. n5" />
+          <input id="f-id" placeholder="e.g. 1" />
         </label>
         <label class="field">Name (top label)
           <input id="f-name" placeholder="e.g. Phase 03" />
@@ -612,7 +618,7 @@
     const DEFAULT_DATA = {
       nodes: [
         {
-          id: "n1",
+          id: "1",
           nome: "Core",
           titulo: "Project Base",
           status: "working",
@@ -620,10 +626,10 @@
           descricao: "",
           x: 100,
           y: 220,
-          conexoes: ["n2", "n3"]
+          conexoes: ["2", "3"]
         },
         {
-          id: "n2",
+          id: "2",
           nome: "UI",
           titulo: "UI & Cards System",
           status: "inprogress",
@@ -631,10 +637,10 @@
           descricao: "Currently refactoring components and improving mobile responsiveness.",
           x: 450,
           y: 120,
-          conexoes: ["n4"]
+          conexoes: ["4"]
         },
         {
-          id: "n3",
+          id: "3",
           nome: "Features",
           titulo: "Upcoming Mechanics",
           status: "later",
@@ -642,10 +648,10 @@
           descricao: "",
           x: 450,
           y: 380,
-          conexoes: ["n4"]
+          conexoes: ["4"]
         },
         {
-          id: "n4",
+          id: "4",
           nome: "Release",
           titulo: "Next Milestone",
           status: "almost",
@@ -664,7 +670,6 @@
       later: "⏳ work in the feature later",
       almost: "⌛ feature almost finished",
       inprogress: "🛠️ working in the feature",
-      // Fallback para cards antigos que ainda tenham os nomes em português no Firestore
       concluido: "✅ feature working",
       andamento: "🛠️ working in the feature",
       pendente: "⏳ work in the feature later",
@@ -710,6 +715,9 @@
 
     let panX = 0, panY = 0, scale = 1;
     let isPanning = false, panStartX = 0, panStartY = 0;
+
+    const MIN_PAN_X = -4200, MAX_PAN_X = 4200;
+    const MIN_PAN_Y = -3200, MAX_PAN_Y = 3200;
 
     const viewport = document.getElementById("viewport");
     const world = document.getElementById("world");
@@ -867,15 +875,59 @@
         if (dragging) {
           dragging = false;
           el.classList.remove("dragging");
-          el.releasePointerCapture(e.pointerId);
+          if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
           if (moved) await saveCloud("Position saved for everyone!");
         }
         if (!moved) openDetailModal(node);
       });
+
+      el.addEventListener("pointercancel", () => {
+        dragging = false;
+        el.classList.remove("dragging");
+      });
     }
 
     function updateTransform() {
+      panX = Math.min(MAX_PAN_X, Math.max(MIN_PAN_X, panX));
+      panY = Math.min(MAX_PAN_Y, Math.max(MIN_PAN_Y, panY));
       world.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
+    }
+
+    function setZoom(nextScale) {
+      const prevScale = scale;
+      scale = Math.min(2, Math.max(0.4, Number(nextScale.toFixed(2))));
+
+      const rect = viewport.getBoundingClientRect();
+      const cx = rect.width / 2;
+      const cy = rect.height / 2;
+      panX = cx - ((cx - panX) / prevScale) * scale;
+      panY = cy - ((cy - panY) / prevScale) * scale;
+      updateTransform();
+    }
+
+    function focusFirstCard() {
+      const target =
+        roadmapData.nodes.find(n => String(n.id) === "1") ||
+        roadmapData.nodes[0];
+
+      if (!target) {
+        panX = 0;
+        panY = 0;
+        scale = 1;
+        updateTransform();
+        showToast("No cards found.");
+        return;
+      }
+
+      const rect = viewport.getBoundingClientRect();
+      scale = 1;
+      const cardCenterX = (Number(target.x) || 0) + 122;
+      const cardCenterY = (Number(target.y) || 0) + 90;
+
+      panX = Math.round(rect.width / 2 - cardCenterX * scale);
+      panY = Math.round(rect.height / 2 - cardCenterY * scale);
+      updateTransform();
+      showToast(`Focused on #${target.id}`);
     }
 
     viewport.addEventListener("pointerdown", (e) => {
@@ -892,13 +944,18 @@
     });
 
     window.addEventListener("pointerup", () => { isPanning = false; });
+    window.addEventListener("pointercancel", () => { isPanning = false; });
+    window.addEventListener("blur", () => { isPanning = false; });
 
     viewport.addEventListener("wheel", (e) => {
       e.preventDefault();
       const delta = e.deltaY > 0 ? 0.92 : 1.08;
-      scale = Math.min(2, Math.max(0.4, scale * delta));
-      updateTransform();
+      setZoom(scale * delta);
     }, { passive: false });
+
+    document.getElementById("btn-zoom-in").addEventListener("click", () => setZoom(scale * 1.15));
+    document.getElementById("btn-zoom-out").addEventListener("click", () => setZoom(scale / 1.15));
+    document.getElementById("btn-focus-first").addEventListener("click", focusFirstCard);
 
     btnLogin.addEventListener("click", () => {
       document.getElementById("login-modal").classList.add("open");
@@ -928,11 +985,6 @@
       btnEdit.textContent = editMode ? "🔓 Drag Mode (Active)" : "🔒 Visitor Mode";
     });
 
-    document.getElementById("btn-reset").addEventListener("click", () => {
-      panX = 0; panY = 0; scale = 1;
-      updateTransform();
-    });
-
     document.getElementById("btn-reset-data").addEventListener("click", async () => {
       if (!isAdmin || !confirm("Replace the cloud roadmap with the default cards?")) return;
       roadmapData = structuredClone(DEFAULT_DATA);
@@ -960,7 +1012,7 @@
       if (!isAdmin) return;
       editingOriginalId = null;
       document.getElementById("form-title").textContent = "Add New Card";
-      document.getElementById("f-id").value = `n${roadmapData.nodes.length + 1}`;
+      document.getElementById("f-id").value = roadmapData.nodes.length === 0 ? "1" : `n${roadmapData.nodes.length + 1}`;
       document.getElementById("f-name").value = "";
       document.getElementById("f-title").value = "";
       document.getElementById("f-status").value = "later";
