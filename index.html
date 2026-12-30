@@ -32,10 +32,42 @@
       width: 100vw;
       user-select: none;
     }
+body.modal-open #viewport {
+  opacity: 0.35;
+}
 
-    body.modal-open #viewport {
-      pointer-events: none;
-    }
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  background: rgba(0, 0, 0, 0.72);
+  display: none;
+  z-index: 200;
+  overflow: hidden;
+}
+
+.modal-backdrop.open {
+  display: block;
+}
+
+.modal {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(500px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+  outline: none;
+  touch-action: pan-y;
+}
+
 
     .topbar {
       position: fixed;
@@ -295,35 +327,7 @@
     .status-inprogress .card-banner { background: linear-gradient(135deg, #1d4ed8, #3b82f6); }
     .status-inprogress .badge { background: var(--inprogress); color: #fff; }
 
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      background: rgba(0, 0, 0, 0.72);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      z-index: 200;
-      padding: 16px;
-      overflow-y: auto;
-      overscroll-behavior: contain;
-      touch-action: pan-y;
-    }
 
-    .modal-backdrop.open { display: flex; }
-
-    .modal {
-      position: relative;
-      margin: auto;
-      width: 100%;
-      max-width: 500px;
-      max-height: calc(100dvh - 32px);
-      overflow-y: auto;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
-      outline: none;
-    }
 
     .modal-banner {
       width: 100%;
@@ -1092,24 +1096,25 @@
     }
 
     function openModal(id) {
-      isPanning = false;
-      document.querySelectorAll(".modal-backdrop").forEach(m => m.classList.remove("open"));
+  isPanning = false;
+  document.querySelectorAll(".modal-backdrop").forEach(m => m.classList.remove("open"));
 
-      const backdrop = document.getElementById(id);
-      if (!backdrop) return;
-      const modalBox = backdrop.querySelector(".modal");
+  const backdrop = document.getElementById(id);
+  if (!backdrop) return;
+  const modalBox = backdrop.querySelector(".modal");
 
-      backdrop.classList.add("open");
-      document.body.classList.add("modal-open");
+  backdrop.classList.add("open");
+  document.body.classList.add("modal-open");
 
-      window.scrollTo({ top: 0, behavior: "instant" });
-      backdrop.scrollTop = 0;
-      if (modalBox) {
-        modalBox.scrollTop = 0;
-        modalBox.setAttribute("tabindex", "-1");
-        modalBox.focus({ preventScroll: false });
-      }
-    }
+  backdrop.scrollTop = 0;
+  backdrop.scrollLeft = 0;
+  if (modalBox) {
+    modalBox.scrollTop = 0;
+    modalBox.scrollLeft = 0;
+    modalBox.setAttribute("tabindex", "-1");
+    modalBox.focus({ preventScroll: true });
+  }
+}
 
     window.closeModals = function () {
       document.querySelectorAll(".modal-backdrop").forEach(m => m.classList.remove("open"));
