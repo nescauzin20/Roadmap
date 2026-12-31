@@ -7,7 +7,9 @@ import {
 } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-auth.js";
 import {
   getFirestore,
+  collection,
   doc,
+  increment,
   onSnapshot,
   setDoc
 } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-firestore.js";
@@ -27,8 +29,12 @@ const app = initializeApp(FIREBASE_CONFIG);
 const auth = getAuth(app);
 const db = getFirestore(app);
 const roadmapDoc = doc(db, ...ROADMAP_DOC_REF_PATH);
+const votesCollection = collection(db, ...ROADMAP_DOC_REF_PATH, "votes");
+
+const VOTED_STORAGE_KEY = "roadmap_voted_groups_v1";
 
 let roadmapData = structuredClone(DEFAULT_DATA);
+let votesByCardId = new Map();
 let isAdmin = false;
 let editMode = false;
 let activeDetailId = null;
@@ -54,6 +60,48 @@ const syncStatus = document.getElementById("sync-status");
 const btnEdit = document.getElementById("btn-edit");
 const btnLogin = document.getElementById("btn-login");
 
+function getVotedGroups() {
+  try {
+    const raw = localStorage.getItem(VOTED_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return typeof parsed === "object" && parsed !== null ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function markGroupVoted(group, cardId) {
+  const voted = getVotedGroups();
+  voted[group] = String(cardId);
+  try {
+    localStorage.setItem(VOTED_STORAGE_KEY, JSON.stringify(voted));
+  } catch {
+    // Ignora falha de armazenamento privado
+  }
+}
+
+function hasVotedInGroup(group) {
+  if (!group) return false;
+  return Boolean(getVotedGroups()[group]);
+}
+
+function getVotesForNode(node) {
+  const entry = votesByCardId.get(String(node.id));
+  const nodeGroup = String(node.pollGroup || "").trim();
+  if (entry && (!entry.pollGroup || entry.pollGroup === nodeGroup)) {
+    return Number(entry.votes) || 0;
+  }
+  return Number(node.votes) || 0;
+}
+
+function refreshOpenDetailPoll() {
+  if (!activeDetailId) return;
+  const detailOpen = document.getElementById("detail-modal")?.classList.contains("open");
+  if (!detailOpen) return;
+  const current = roadmapData.nodes.find((n) => String(n.id) === String(activeDetailId));
+  if (current) syncDetailPollUI(current);
+}
+
 onSnapshot(
   roadmapDoc,
   (snap) => {
@@ -63,10 +111,31 @@ onSnapshot(
       roadmapData = structuredClone(DEFAULT_DATA);
     }
     render();
+    refreshOpenDetailPoll();
   },
   (err) => {
     console.error(err);
     showToast("Error syncing with Firestore.");
+  }
+);
+
+onSnapshot(
+  votesCollection,
+  (snap) => {
+    const nextMap = new Map();
+    snap.forEach((voteDoc) => {
+      const data = voteDoc.data() || {};
+      nextMap.set(String(voteDoc.id), {
+        pollGroup: String(data.pollGroup || "").trim(),
+        votes: Number(data.votes) || 0
+      });
+    });
+    votesByCardId = nextMap;
+    drawRopes();
+    refreshOpenDetailPoll();
+  },
+  (err) => {
+    console.error("Votes sync error:", err);
   }
 );
 
@@ -93,13 +162,20 @@ onAuthStateChanged(auth, (user) => {
 async function saveCloud(msg = "Saved for everyone!") {
   if (!isAdmin) {
     showToast("Only an admin can save.");
-    return;
+    return false;
   }
-  await setDoc(roadmapDoc, {
-    nodes: roadmapData.nodes,
-    updatedAt: Date.now()
-  });
-  showToast(msg);
+  try {
+    await setDoc(roadmapDoc, {
+      nodes: roadmapData.nodes,
+      updatedAt: Date.now()
+    });
+    showToast(msg);
+    return true;
+  } catch (err) {
+    console.error(err);
+    showToast("Firestore permission/network error while saving.");
+    return false;
+  }
 }
 
 function getFadedDescendantIds() {
@@ -117,7 +193,6 @@ function getFadedDescendantIds() {
       if (visited.has(currentId)) continue;
       visited.add(currentId);
 
-      // Não apaga o próprio card que originou o mistério
       if (currentId !== String(root.id)) {
         faded.add(currentId);
       }
@@ -135,10 +210,44 @@ function getFadedDescendantIds() {
   return faded;
 }
 
+function getPollStateByCardId() {
+  const groups = new Map();
+
+  roadmapData.nodes.forEach((node) => {
+    const group = String(node.pollGroup || "").trim();
+    if (!group) return;
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group).push(node);
+  });
+
+  const stateById = new Map();
+
+  groups.forEach((members) => {
+    if (members.length < 2) return;
+
+    const counts = members.map((m) => getVotesForNode(m));
+    const maxVotes = Math.max(...counts);
+    const winnersCount = counts.filter((v) => v === maxVotes).length;
+    const hasClearWinner = maxVotes > 0 && winnersCount === 1;
+
+    members.forEach((m) => {
+      const v = getVotesForNode(m);
+      if (!hasClearWinner) {
+        stateById.set(String(m.id), "tie");
+      } else if (v === maxVotes) {
+        stateById.set(String(m.id), "winner");
+      } else {
+        stateById.set(String(m.id), "loser");
+      }
+    });
+  });
+
+  return stateById;
+}
 
 function render() {
   cardsLayer.innerHTML = "";
-  const fadedChildIds = getFadedChildIds();
+  const fadedDescendantIds = getFadedDescendantIds();
 
   roadmapData.nodes.forEach((node) => {
     const st = normalizeStatus(node.status);
@@ -146,7 +255,7 @@ function render() {
     const isRedactedForVisitor = mystery === "redacted" && !isAdmin;
 
     const classes = ["card", `status-${st}`];
-    if (fadedChildIds.has(node.id)) classes.push("mystery-faded");
+    if (fadedDescendantIds.has(String(node.id))) classes.push("mystery-faded");
     if (mystery === "flicker") classes.push("mystery-flicker");
     if (isRedactedForVisitor) classes.push("mystery-redacted");
 
@@ -180,15 +289,17 @@ function render() {
 
 function drawRopes() {
   ropesSvg.innerHTML = "";
-  const byId = Object.fromEntries(roadmapData.nodes.map((n) => [n.id, n]));
+  const byId = Object.fromEntries(roadmapData.nodes.map((n) => [String(n.id), n]));
+  const pollStateById = getPollStateByCardId();
 
   roadmapData.nodes.forEach((from) => {
     if (!from.conexoes) return;
     const st = normalizeStatus(from.status);
     const isMysteryRope = from.mystery === "fade_children";
+    const isFlickerRope = from.mystery === "flicker";
 
     from.conexoes.forEach((targetId) => {
-      const to = byId[targetId];
+      const to = byId[String(targetId)];
       if (!to) return;
 
       const x1 = from.x + 122;
@@ -204,9 +315,20 @@ function drawRopes() {
       const d = `M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}`;
       const color = STATUS_COLOR[st] || "#98a2b3";
 
+      const pollRole = pollStateById.get(String(to.id)) || pollStateById.get(String(from.id));
+      const pollClass =
+        pollRole === "winner"
+          ? "rope-poll-winner"
+          : pollRole === "loser"
+            ? "rope-poll-loser"
+            : "";
+
       const shadow = document.createElementNS("http://www.w3.org/2000/svg", "path");
       shadow.setAttribute("d", d);
-      shadow.setAttribute("class", `rope-shadow ${isMysteryRope ? "rope-mystery" : ""}`);
+      shadow.setAttribute(
+        "class",
+        `rope-shadow ${isMysteryRope ? "rope-mystery" : ""} ${isFlickerRope ? "rope-flicker" : ""} ${pollClass}`.trim()
+      );
       ropesSvg.appendChild(shadow);
 
       const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
@@ -214,7 +336,11 @@ function drawRopes() {
       path.setAttribute("stroke", color);
       const animClass = st === "inprogress" || st === "almost" ? "rope-animated" : "";
       const mysteryClass = isMysteryRope ? "rope-mystery" : "";
-      path.setAttribute("class", `rope-path ${animClass} ${mysteryClass}`.trim());
+      const flickerClass = isFlickerRope ? "rope-flicker" : "";
+      path.setAttribute(
+        "class",
+        `rope-path ${animClass} ${mysteryClass} ${flickerClass} ${pollClass}`.trim()
+      );
       ropesSvg.appendChild(path);
     });
   });
@@ -415,6 +541,8 @@ document.getElementById("btn-add").addEventListener("click", () => {
   document.getElementById("f-title").value = "";
   document.getElementById("f-status").value = "later";
   setMysterySelect("none");
+  const pollInput = document.getElementById("f-poll-group");
+  if (pollInput) pollInput.value = "";
   document.getElementById("f-desc").value = "";
   document.getElementById("f-full-desc").value = "";
   renderLinksCheckboxes(null, []);
@@ -423,7 +551,7 @@ document.getElementById("btn-add").addEventListener("click", () => {
 
 document.getElementById("btn-open-edit").addEventListener("click", () => {
   if (!isAdmin) return;
-  const node = roadmapData.nodes.find((n) => n.id === activeDetailId);
+  const node = roadmapData.nodes.find((n) => String(n.id) === String(activeDetailId));
   if (!node) return;
   editingOriginalId = node.id;
   document.getElementById("form-title").textContent = `Edit Card (${node.id})`;
@@ -432,6 +560,8 @@ document.getElementById("btn-open-edit").addEventListener("click", () => {
   document.getElementById("f-title").value = node.titulo;
   document.getElementById("f-status").value = normalizeStatus(node.status);
   setMysterySelect(node.mystery);
+  const pollInput = document.getElementById("f-poll-group");
+  if (pollInput) pollInput.value = node.pollGroup || "";
   document.getElementById("f-desc").value = node.resumo || "";
   document.getElementById("f-full-desc").value = node.descricao || "";
   renderLinksCheckboxes(node.id, node.conexoes || []);
@@ -440,7 +570,7 @@ document.getElementById("btn-open-edit").addEventListener("click", () => {
 
 document.getElementById("btn-delete-card").addEventListener("click", async () => {
   if (!isAdmin) return;
-  const node = roadmapData.nodes.find((n) => n.id === activeDetailId);
+  const node = roadmapData.nodes.find((n) => String(n.id) === String(activeDetailId));
   if (!node || !confirm(`Delete "${node.titulo}" for everyone?`)) return;
 
   roadmapData.nodes = roadmapData.nodes
@@ -462,6 +592,7 @@ document.getElementById("btn-save-form").addEventListener("click", async () => {
   const titulo = document.getElementById("f-title").value.trim() || "Untitled";
   const status = document.getElementById("f-status").value;
   const mystery = document.getElementById("f-mystery")?.value || "none";
+  const pollGroup = document.getElementById("f-poll-group")?.value.trim() || "";
   const resumo = document.getElementById("f-desc").value.trim() || "No summary yet.";
   const descricao = document.getElementById("f-full-desc").value.trim();
   const conexoes = [...document.querySelectorAll("#f-links-box input:checked")].map((i) => i.value);
@@ -470,7 +601,18 @@ document.getElementById("btn-save-form").addEventListener("click", async () => {
     const idx = roadmapData.nodes.findIndex((n) => n.id === editingOriginalId);
     if (idx !== -1) {
       const prev = roadmapData.nodes[idx];
-      roadmapData.nodes[idx] = { ...prev, id, nome, titulo, status, mystery, resumo, descricao, conexoes };
+      roadmapData.nodes[idx] = {
+        ...prev,
+        id,
+        nome,
+        titulo,
+        status,
+        mystery,
+        pollGroup,
+        resumo,
+        descricao,
+        conexoes
+      };
       if (editingOriginalId !== id) {
         roadmapData.nodes.forEach((n) => {
           n.conexoes = (n.conexoes || []).map((c) => (c === editingOriginalId ? id : c));
@@ -490,6 +632,7 @@ document.getElementById("btn-save-form").addEventListener("click", async () => {
       titulo,
       status,
       mystery,
+      pollGroup,
       resumo,
       descricao,
       conexoes,
@@ -498,6 +641,66 @@ document.getElementById("btn-save-form").addEventListener("click", async () => {
     });
     closeModals();
     await saveCloud("New card published!");
+  }
+});
+
+function syncDetailPollUI(node) {
+  const box = document.getElementById("m-poll-box");
+  const label = document.getElementById("m-poll-votes");
+  const btnVote = document.getElementById("btn-vote-card");
+  if (!box || !label || !btnVote) return;
+
+  const group = String(node.pollGroup || "").trim();
+  if (!group) {
+    box.style.display = "none";
+    return;
+  }
+
+  const votes = getVotesForNode(node);
+  const alreadyVoted = hasVotedInGroup(group);
+  const myChoice = getVotedGroups()[group];
+
+  box.style.display = "flex";
+  label.textContent = `Poll "${group}": ${votes} vote${votes === 1 ? "" : "s"}`;
+
+  if (alreadyVoted) {
+    btnVote.disabled = true;
+    btnVote.textContent = String(myChoice) === String(node.id) ? "✅ Voted" : "Poll voted";
+  } else {
+    btnVote.disabled = false;
+    btnVote.textContent = "🗳️ Vote";
+  }
+}
+
+document.getElementById("btn-vote-card")?.addEventListener("click", async () => {
+  if (!activeDetailId) return;
+  const node = roadmapData.nodes.find((n) => String(n.id) === String(activeDetailId));
+  if (!node) return;
+
+  const group = String(node.pollGroup || "").trim();
+  if (!group || hasVotedInGroup(group)) return;
+
+  const btnVote = document.getElementById("btn-vote-card");
+  if (btnVote) btnVote.disabled = true;
+
+  try {
+    const voteDocRef = doc(db, ...ROADMAP_DOC_REF_PATH, "votes", String(node.id));
+    await setDoc(
+      voteDocRef,
+      {
+        pollGroup: group,
+        votes: increment(1),
+        updatedAt: Date.now()
+      },
+      { merge: true }
+    );
+    markGroupVoted(group, node.id);
+    syncDetailPollUI(node);
+    showToast("Vote recorded!");
+  } catch (err) {
+    console.error("Vote error:", err);
+    if (btnVote) btnVote.disabled = false;
+    showToast("Could not record vote. Check Firestore rules.");
   }
 });
 
@@ -528,6 +731,8 @@ function openDetailModal(node) {
   badge.textContent = STATUS_LABEL[st];
   badge.style.background = STATUS_COLOR[st] || "#98a2b3";
   badge.style.color = st === "working" || st === "bugs" || st === "almost" ? "#0b0f14" : "#fff";
+
+  syncDetailPollUI(node);
   openModal("detail-modal");
 }
 
