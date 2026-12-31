@@ -86,6 +86,8 @@ onAuthStateChanged(auth, (user) => {
     syncStatus.textContent = `Admin: ${user.email}`;
     syncStatus.classList.add("admin");
   }
+
+  render();
 });
 
 async function saveCloud(msg = "Saved for everyone!") {
@@ -100,25 +102,48 @@ async function saveCloud(msg = "Saved for everyone!") {
   showToast(msg);
 }
 
+function getFadedChildIds() {
+  const faded = new Set();
+  roadmapData.nodes.forEach((node) => {
+    if (node.mystery === "fade_children") {
+      (node.conexoes || []).forEach((targetId) => faded.add(targetId));
+    }
+  });
+  return faded;
+}
+
 function render() {
   cardsLayer.innerHTML = "";
+  const fadedChildIds = getFadedChildIds();
+
   roadmapData.nodes.forEach((node) => {
     const st = normalizeStatus(node.status);
+    const mystery = node.mystery || "none";
+    const isRedactedForVisitor = mystery === "redacted" && !isAdmin;
+
+    const classes = ["card", `status-${st}`];
+    if (fadedChildIds.has(node.id)) classes.push("mystery-faded");
+    if (mystery === "flicker") classes.push("mystery-flicker");
+    if (isRedactedForVisitor) classes.push("mystery-redacted");
+
     const el = document.createElement("div");
-    el.className = `card status-${st}`;
+    el.className = classes.join(" ");
     el.dataset.id = node.id;
     el.style.left = `${node.x}px`;
     el.style.top = `${node.y}px`;
+
+    const displayName = isRedactedForVisitor ? "CLASSIFIED" : node.nome;
+    const displayTitle = isRedactedForVisitor ? "???" : node.titulo;
 
     el.innerHTML = `
       <div class="pin"></div>
       <div class="card-banner">${STATUS_LABEL[st]}</div>
       <div class="card-body">
         <div class="card-meta">
-          <span class="card-name">${node.nome}</span>
+          <span class="card-name">${displayName}</span>
           <span class="badge">#${node.id}</span>
         </div>
-        <div class="card-title">${node.titulo}</div>
+        <div class="card-title">${displayTitle}</div>
       </div>
     `;
 
@@ -136,6 +161,8 @@ function drawRopes() {
   roadmapData.nodes.forEach((from) => {
     if (!from.conexoes) return;
     const st = normalizeStatus(from.status);
+    const isMysteryRope = from.mystery === "fade_children";
+
     from.conexoes.forEach((targetId) => {
       const to = byId[targetId];
       if (!to) return;
@@ -155,13 +182,15 @@ function drawRopes() {
 
       const shadow = document.createElementNS("http://www.w3.org/2000/svg", "path");
       shadow.setAttribute("d", d);
-      shadow.setAttribute("class", "rope-shadow");
+      shadow.setAttribute("class", `rope-shadow ${isMysteryRope ? "rope-mystery" : ""}`);
       ropesSvg.appendChild(shadow);
 
       const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
       path.setAttribute("d", d);
       path.setAttribute("stroke", color);
-      path.setAttribute("class", `rope-path ${st === "inprogress" || st === "almost" ? "rope-animated" : ""}`);
+      const animClass = st === "inprogress" || st === "almost" ? "rope-animated" : "";
+      const mysteryClass = isMysteryRope ? "rope-mystery" : "";
+      path.setAttribute("class", `rope-path ${animClass} ${mysteryClass}`.trim());
       ropesSvg.appendChild(path);
     });
   });
@@ -254,7 +283,7 @@ function focusFirstCard() {
   }
 
   const rect = viewport.getBoundingClientRect();
-  scale = 1;
+  scale = rect.width < 600 ? 0.85 : 1;
   const cardCenterX = (Number(target.x) || 0) + 122;
   const cardCenterY = (Number(target.y) || 0) + 90;
 
@@ -348,6 +377,11 @@ function renderLinksCheckboxes(currentId, selectedIds) {
   });
 }
 
+function setMysterySelect(value) {
+  const select = document.getElementById("f-mystery");
+  if (select) select.value = value || "none";
+}
+
 document.getElementById("btn-add").addEventListener("click", () => {
   if (!isAdmin) return;
   editingOriginalId = null;
@@ -356,6 +390,7 @@ document.getElementById("btn-add").addEventListener("click", () => {
   document.getElementById("f-name").value = "";
   document.getElementById("f-title").value = "";
   document.getElementById("f-status").value = "later";
+  setMysterySelect("none");
   document.getElementById("f-desc").value = "";
   document.getElementById("f-full-desc").value = "";
   renderLinksCheckboxes(null, []);
@@ -372,6 +407,7 @@ document.getElementById("btn-open-edit").addEventListener("click", () => {
   document.getElementById("f-name").value = node.nome;
   document.getElementById("f-title").value = node.titulo;
   document.getElementById("f-status").value = normalizeStatus(node.status);
+  setMysterySelect(node.mystery);
   document.getElementById("f-desc").value = node.resumo || "";
   document.getElementById("f-full-desc").value = node.descricao || "";
   renderLinksCheckboxes(node.id, node.conexoes || []);
@@ -401,6 +437,7 @@ document.getElementById("btn-save-form").addEventListener("click", async () => {
   const nome = document.getElementById("f-name").value.trim() || "Feature";
   const titulo = document.getElementById("f-title").value.trim() || "Untitled";
   const status = document.getElementById("f-status").value;
+  const mystery = document.getElementById("f-mystery")?.value || "none";
   const resumo = document.getElementById("f-desc").value.trim() || "No summary yet.";
   const descricao = document.getElementById("f-full-desc").value.trim();
   const conexoes = [...document.querySelectorAll("#f-links-box input:checked")].map((i) => i.value);
@@ -409,7 +446,7 @@ document.getElementById("btn-save-form").addEventListener("click", async () => {
     const idx = roadmapData.nodes.findIndex((n) => n.id === editingOriginalId);
     if (idx !== -1) {
       const prev = roadmapData.nodes[idx];
-      roadmapData.nodes[idx] = { ...prev, id, nome, titulo, status, resumo, descricao, conexoes };
+      roadmapData.nodes[idx] = { ...prev, id, nome, titulo, status, mystery, resumo, descricao, conexoes };
       if (editingOriginalId !== id) {
         roadmapData.nodes.forEach((n) => {
           n.conexoes = (n.conexoes || []).map((c) => (c === editingOriginalId ? id : c));
@@ -428,6 +465,7 @@ document.getElementById("btn-save-form").addEventListener("click", async () => {
       nome,
       titulo,
       status,
+      mystery,
       resumo,
       descricao,
       conexoes,
@@ -442,14 +480,20 @@ document.getElementById("btn-save-form").addEventListener("click", async () => {
 function openDetailModal(node) {
   activeDetailId = node.id;
   const st = normalizeStatus(node.status);
+  const isRedactedForVisitor = node.mystery === "redacted" && !isAdmin;
+
   document.getElementById("m-banner").style.background = STATUS_GRADIENT[st] || "#2a3240";
-  document.getElementById("m-name").textContent = `${node.nome} · #${node.id}`;
-  document.getElementById("m-title").textContent = node.titulo;
-  document.getElementById("m-desc").textContent = node.resumo || "No summary yet.";
+  document.getElementById("m-name").textContent = isRedactedForVisitor
+    ? `CLASSIFIED · #${node.id}`
+    : `${node.nome} · #${node.id}`;
+  document.getElementById("m-title").textContent = isRedactedForVisitor ? "???" : node.titulo;
+  document.getElementById("m-desc").textContent = isRedactedForVisitor
+    ? "Signal lost. Details restricted."
+    : (node.resumo || "No summary yet.");
 
   const fullDescBox = document.getElementById("m-full-desc-box");
   const fullDescText = document.getElementById("m-full-desc");
-  if (node.descricao && node.descricao.trim() !== "") {
+  if (!isRedactedForVisitor && node.descricao && node.descricao.trim() !== "") {
     fullDescText.textContent = node.descricao;
     fullDescBox.style.display = "block";
   } else {
