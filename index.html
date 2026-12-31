@@ -81,7 +81,7 @@
           <div class="full-desc-label">Full Description</div>
           <div class="full-desc-text" id="m-full-desc"></div>
         </div>
-
+     
         <div class="modal-actions">
           <div class="admin-actions admin-only">
             <button type="button" id="btn-open-edit">✏️ Edit</button>
@@ -118,6 +118,7 @@
             <option value="almost">⌛ feature almost finished</option>
             <option value="inprogress">🛠️ working in the feature</option>
           </select>
+          
         </label>
         <label class="field">Connect ropes to other cards
           <div id="f-links-box" class="links-box"></div>
@@ -125,8 +126,16 @@
         <label class="field">Summary
           <textarea id="f-desc" rows="2" placeholder="Short summary of the feature..."></textarea>
         </label>
-        <label class="field">Full Description (optional)
+                <label class="field">Full Description (optional)
           <textarea id="f-full-desc" rows="4" placeholder="Extra details, notes, changelog, known bugs..."></textarea>
+        </label>
+        <label class="field">Mystery Effect (children / lore)
+          <select id="f-mystery">
+            <option value="none">Normal (no mystery)</option>
+            <option value="fade_children">🌫️ Slowly fade connected children</option>
+            <option value="redacted">🕵️ Redacted title (??? for visitors)</option>
+            <option value="flicker">📡 Signal flicker (ropes & card)</option>
+          </select>
         </label>
         <div class="modal-actions">
           <button type="button" data-close-modal>Cancel</button>
