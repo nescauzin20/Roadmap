@@ -22,8 +22,10 @@
     </div>
 
     <div class="controls">
+      <button id="btn-polls" type="button">🗳️ Polls</button>
       <button id="btn-edit" class="admin-only" type="button">🔒 Visitor Mode</button>
       <button id="btn-add" class="admin-only" type="button">➕ New Card</button>
+      <button id="btn-add-logic" class="admin-only" type="button">⚡ New Logic</button>
       <button id="btn-reset-data" class="danger admin-only" type="button">↺ Reset Default</button>
       <button id="btn-zoom-out" type="button">🔍-</button>
       <button id="btn-zoom-in" type="button">🔍+</button>
@@ -39,6 +41,23 @@
       <div id="cards-layer"></div>
     </div>
   </main>
+
+  <!-- Active Polls Modal -->
+  <div class="modal-backdrop" id="polls-modal">
+    <div class="modal">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2>Active Polls</h2>
+          <button class="modal-close-x" type="button" data-close-modal>✕</button>
+        </div>
+        <p>Vote on active poll groups (2+ cards sharing the same Poll Group). The leader gets a brighter rope.</p>
+        <div id="polls-list" class="polls-list"></div>
+        <div class="modal-actions">
+          <button type="button" data-close-modal>Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- Admin Login Modal -->
   <div class="modal-backdrop" id="login-modal">
@@ -82,11 +101,6 @@
           <div class="full-desc-text" id="m-full-desc"></div>
         </div>
 
-        <div id="m-poll-box" style="display: none; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px;">
-          <span id="m-poll-votes"></span>
-          <button type="button" class="primary" id="btn-vote-card">🗳️ Vote</button>
-        </div>
-
         <div class="modal-actions">
           <div class="admin-actions admin-only">
             <button type="button" id="btn-open-edit">✏️ Edit</button>
@@ -109,41 +123,60 @@
         <label class="field">ID (unique, no spaces)
           <input id="f-id" placeholder="e.g. 1" />
         </label>
-        <label class="field">Name (top label)
-          <input id="f-name" placeholder="e.g. Phase 03" />
-        </label>
-        <label class="field">Title
-          <input id="f-title" placeholder="e.g. Room Editor" />
-        </label>
-        <label class="field">Status (sets card color)
-          <select id="f-status">
-            <option value="working">✅ feature working</option>
-            <option value="bugs">⚠️ feature with bugs</option>
-            <option value="later">⏳ work in the feature later</option>
-            <option value="almost">⌛ feature almost finished</option>
-            <option value="inprogress">🛠️ working in the feature</option>
-          </select>
-        </label>
-        <label class="field">Connect ropes to other cards
+
+        <div id="f-standard-fields">
+          <label class="field">Name (top label)
+            <input id="f-name" placeholder="e.g. Phase 03" />
+          </label>
+          <label class="field">Title
+            <input id="f-title" placeholder="e.g. Room Editor" />
+          </label>
+          <label class="field">Status (sets card color)
+            <select id="f-status">
+              <option value="working">✅ feature working</option>
+              <option value="bugs">⚠️ feature with bugs</option>
+              <option value="later">⏳ work in the feature later</option>
+              <option value="almost">⌛ feature almost finished</option>
+              <option value="inprogress">🛠️ working in the feature</option>
+            </select>
+          </label>
+          <label class="field">Summary
+            <textarea id="f-desc" rows="2" placeholder="Short summary of the feature..."></textarea>
+          </label>
+          <label class="field">Full Description (optional)
+            <textarea id="f-full-desc" rows="4" placeholder="Extra details, notes, changelog, known bugs..."></textarea>
+          </label>
+          <label class="field">Mystery Effect (children / lore)
+            <select id="f-mystery">
+              <option value="none">Normal (no mystery)</option>
+              <option value="fade_children">🌫️ Slowly fade connected children</option>
+              <option value="redacted">🕵️ Redacted title (??? for visitors)</option>
+              <option value="flicker">📡 Signal flicker (ropes & card)</option>
+            </select>
+          </label>
+          <label class="field">Poll Group (optional, same name = same vote)
+            <input id="f-poll-group" placeholder="e.g. update-2" />
+          </label>
+        </div>
+
+        <div id="f-logic-fields" style="display: none;">
+          <label class="field">Logic Gate
+            <select id="f-logic-gate">
+              <option value="AND">AND (all parents working)</option>
+              <option value="OR">OR (at least 1 parent working)</option>
+              <option value="XOR">XOR (exactly 1 parent working)</option>
+              <option value="NOT">NOT (no parent working)</option>
+            </select>
+          </label>
+          <label class="field">Label (optional, defaults to gate)
+            <input id="f-logic-label" placeholder="e.g. AND" />
+          </label>
+        </div>
+
+        <label class="field">Connect ropes to other cards (parent → child)
           <div id="f-links-box" class="links-box"></div>
         </label>
-        <label class="field">Summary
-          <textarea id="f-desc" rows="2" placeholder="Short summary of the feature..."></textarea>
-        </label>
-        <label class="field">Full Description (optional)
-          <textarea id="f-full-desc" rows="4" placeholder="Extra details, notes, changelog, known bugs..."></textarea>
-        </label>
-        <label class="field">Mystery Effect (children / lore)
-          <select id="f-mystery">
-            <option value="none">Normal (no mystery)</option>
-            <option value="fade_children">🌫️ Slowly fade connected children</option>
-            <option value="redacted">🕵️ Redacted title (??? for visitors)</option>
-            <option value="flicker">📡 Signal flicker (ropes & card)</option>
-          </select>
-        </label>
-        <label class="field">Poll Group (optional, same name = same vote)
-          <input id="f-poll-group" placeholder="e.g. update-2" />
-        </label>
+
         <div class="modal-actions">
           <button type="button" data-close-modal>Cancel</button>
           <button type="button" class="primary" id="btn-save-form">Save to Cloud</button>
