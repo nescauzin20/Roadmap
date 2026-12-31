@@ -225,22 +225,55 @@ button.danger:hover {
   opacity: 0.22;
   filter: blur(2px) saturate(0.5);
 }
+/* Descendentes com fade: o pai continua visível, os filhos/netos somem */
+.card.mystery-faded {
+  opacity: 0.22;
+  filter: blur(2px) saturate(0.5);
+}
 
 .card.mystery-faded:hover {
   opacity: 0.72;
   filter: blur(0px) saturate(0.9);
 }
 
+/* Redacted: visual cinza e preto (grayscale) */
+.card.mystery-redacted {
+  filter: grayscale(1) contrast(1.25) brightness(0.72);
+  border-color: #52525b;
+}
+
+.card.mystery-redacted .card-banner {
+  background: linear-gradient(135deg, #18181b, #3f3f46) !important;
+}
+
+/* Flicker mais longo e marcante no card */
 .card.mystery-flicker .card-banner {
-  animation: signalFlicker 3.2s infinite;
+  animation: signalFlicker 6.5s infinite;
 }
 
 @keyframes signalFlicker {
-  0%, 92%, 100% { opacity: 1; }
-  94% { opacity: 0.35; }
-  96% { opacity: 0.85; }
-  98% { opacity: 0.25; }
+  0%, 72%, 100% { opacity: 1; }
+  75% { opacity: 0.2; }
+  79% { opacity: 0.9; }
+  82% { opacity: 0.15; }
+  87% { opacity: 0.75; }
+  90% { opacity: 0.25; }
 }
+
+/* Corda piscando junto no modo flicker */
+.rope-flicker {
+  animation: ropeSignalFlicker 6.5s infinite;
+}
+
+@keyframes ropeSignalFlicker {
+  0%, 72%, 100% { opacity: 1; }
+  75% { opacity: 0.15; }
+  79% { opacity: 0.85; }
+  82% { opacity: 0.1; }
+  87% { opacity: 0.7; }
+  90% { opacity: 0.2; }
+}
+
 
 .pin {
   position: absolute;
