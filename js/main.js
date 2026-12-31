@@ -39,6 +39,7 @@ let isAdmin = false;
 let editMode = false;
 let activeDetailId = null;
 let editingOriginalId = null;
+let creatingKind = "card";
 
 let panX = 0;
 let panY = 0;
@@ -94,12 +95,8 @@ function getVotesForNode(node) {
   return Number(node.votes) || 0;
 }
 
-function refreshOpenDetailPoll() {
-  if (!activeDetailId) return;
-  const detailOpen = document.getElementById("detail-modal")?.classList.contains("open");
-  if (!detailOpen) return;
-  const current = roadmapData.nodes.find((n) => String(n.id) === String(activeDetailId));
-  if (current) syncDetailPollUI(current);
+function isPollsModalOpen() {
+  return Boolean(document.getElementById("polls-modal")?.classList.contains("open"));
 }
 
 onSnapshot(
@@ -111,7 +108,7 @@ onSnapshot(
       roadmapData = structuredClone(DEFAULT_DATA);
     }
     render();
-    refreshOpenDetailPoll();
+    if (isPollsModalOpen()) renderPollsModal();
   },
   (err) => {
     console.error(err);
@@ -132,7 +129,7 @@ onSnapshot(
     });
     votesByCardId = nextMap;
     drawRopes();
-    refreshOpenDetailPoll();
+    if (isPollsModalOpen()) renderPollsModal();
   },
   (err) => {
     console.error("Votes sync error:", err);
@@ -183,7 +180,7 @@ function getFadedDescendantIds() {
   const faded = new Set();
 
   roadmapData.nodes.forEach((root) => {
-    if (root.mystery !== "fade_children") return;
+    if (root.kind === "logic" || root.mystery !== "fade_children") return;
 
     const queue = [...(root.conexoes || []).map(String)];
     const visited = new Set();
@@ -210,21 +207,78 @@ function getFadedDescendantIds() {
   return faded;
 }
 
-function getPollStateByCardId() {
+function evaluateLogicStates() {
+  const byId = new Map(roadmapData.nodes.map((n) => [String(n.id), n]));
+  const incomingById = new Map();
+
+  roadmapData.nodes.forEach((from) => {
+    (from.conexoes || []).forEach((toId) => {
+      const key = String(toId);
+      if (!incomingById.has(key)) incomingById.set(key, []);
+      incomingById.get(key).push(from);
+    });
+  });
+
+  const truthy = new Map();
+  const visiting = new Set();
+
+  function evalNode(node) {
+    const key = String(node.id);
+    if (truthy.has(key)) return truthy.get(key);
+    if (visiting.has(key)) return false;
+
+    if (node.kind !== "logic") {
+      const val = normalizeStatus(node.status) === "working";
+      truthy.set(key, val);
+      return val;
+    }
+
+    visiting.add(key);
+    const parents = incomingById.get(key) || [];
+    const parentValues = parents.map((p) => evalNode(p));
+    visiting.delete(key);
+
+    const gate = String(node.logicGate || "AND").toUpperCase();
+    let result = false;
+
+    if (parentValues.length === 0) {
+      result = gate === "NOT";
+    } else if (gate === "AND") {
+      result = parentValues.every(Boolean);
+    } else if (gate === "OR") {
+      result = parentValues.some(Boolean);
+    } else if (gate === "XOR") {
+      result = parentValues.filter(Boolean).length === 1;
+    } else if (gate === "NOT") {
+      result = parentValues.every((v) => !v);
+    }
+
+    truthy.set(key, result);
+    return result;
+  }
+
+  roadmapData.nodes.forEach((n) => evalNode(n));
+  return truthy;
+}
+
+function getActivePollGroups() {
   const groups = new Map();
 
   roadmapData.nodes.forEach((node) => {
+    if (node.kind === "logic") return;
     const group = String(node.pollGroup || "").trim();
     if (!group) return;
     if (!groups.has(group)) groups.set(group, []);
     groups.get(group).push(node);
   });
 
+  return [...groups.entries()].filter(([, members]) => members.length >= 2);
+}
+
+function getPollStateByCardId() {
   const stateById = new Map();
 
-  groups.forEach((members) => {
-    if (members.length < 2) return;
-
+  getActivePollGroups().forEach(([, members]) => {
     const counts = members.map((m) => getVotesForNode(m));
     const maxVotes = Math.max(...counts);
     const winnersCount = counts.filter((v) => v === maxVotes).length;
@@ -248,8 +302,28 @@ function getPollStateByCardId() {
 function render() {
   cardsLayer.innerHTML = "";
   const fadedDescendantIds = getFadedDescendantIds();
+  const logicStates = evaluateLogicStates();
 
   roadmapData.nodes.forEach((node) => {
+    const el = document.createElement("div");
+    el.dataset.id = node.id;
+    el.style.left = `${node.x}px`;
+    el.style.top = `${node.y}px`;
+
+    if (node.kind === "logic") {
+      const isOn = Boolean(logicStates.get(String(node.id)));
+      const gate = String(node.logicGate || "AND").toUpperCase();
+      const label = (node.titulo || gate).trim() || gate;
+      el.className = `card logic-card${isOn ? " logic-on" : ""}`;
+      el.innerHTML = `
+        <div class="logic-label">${label}</div>
+        <div class="logic-sub">${gate} · ${isOn ? "ON" : "OFF"}</div>
+      `;
+      setupCardEvents(el, node);
+      cardsLayer.appendChild(el);
+      return;
+    }
+
     const st = normalizeStatus(node.status);
     const mystery = node.mystery || "none";
     const isRedactedForVisitor = mystery === "redacted" && !isAdmin;
@@ -259,11 +333,7 @@ function render() {
     if (mystery === "flicker") classes.push("mystery-flicker");
     if (isRedactedForVisitor) classes.push("mystery-redacted");
 
-    const el = document.createElement("div");
     el.className = classes.join(" ");
-    el.dataset.id = node.id;
-    el.style.left = `${node.x}px`;
-    el.style.top = `${node.y}px`;
 
     const displayName = isRedactedForVisitor ? "CLASSIFIED" : node.nome;
     const displayTitle = isRedactedForVisitor ? "???" : node.titulo;
@@ -291,21 +361,24 @@ function drawRopes() {
   ropesSvg.innerHTML = "";
   const byId = Object.fromEntries(roadmapData.nodes.map((n) => [String(n.id), n]));
   const pollStateById = getPollStateByCardId();
+  const logicStates = evaluateLogicStates();
 
   roadmapData.nodes.forEach((from) => {
     if (!from.conexoes) return;
+    const fromIsLogic = from.kind === "logic";
+    const fromLogicOn = fromIsLogic && Boolean(logicStates.get(String(from.id)));
     const st = normalizeStatus(from.status);
-    const isMysteryRope = from.mystery === "fade_children";
-    const isFlickerRope = from.mystery === "flicker";
+    const isMysteryRope = !fromIsLogic && from.mystery === "fade_children";
+    const isFlickerRope = !fromIsLogic && from.mystery === "flicker";
 
     from.conexoes.forEach((targetId) => {
       const to = byId[String(targetId)];
       if (!to) return;
 
-      const x1 = from.x + 122;
-      const y1 = from.y + 14;
-      const x2 = to.x + 122;
-      const y2 = to.y + 14;
+      const x1 = from.x + (fromIsLogic ? 74 : 122);
+      const y1 = from.y + (fromIsLogic ? 38 : 14);
+      const x2 = to.x + (to.kind === "logic" ? 74 : 122);
+      const y2 = to.y + (to.kind === "logic" ? 38 : 14);
 
       const dist = Math.hypot(x2 - x1, y2 - y1);
       const sag = Math.min(110, dist * 0.22);
@@ -313,7 +386,9 @@ function drawRopes() {
       const cy = (y1 + y2) / 2 + sag;
 
       const d = `M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}`;
-      const color = STATUS_COLOR[st] || "#98a2b3";
+      const color = fromIsLogic
+        ? (fromLogicOn ? "#22c55e" : "#ffffff")
+        : (STATUS_COLOR[st] || "#98a2b3");
 
       const pollRole = pollStateById.get(String(to.id)) || pollStateById.get(String(from.id));
       const pollClass =
@@ -322,6 +397,8 @@ function drawRopes() {
           : pollRole === "loser"
             ? "rope-poll-loser"
             : "";
+
+      const logicRopeClass = fromLogicOn ? "rope-logic-on" : "";
 
       const shadow = document.createElementNS("http://www.w3.org/2000/svg", "path");
       shadow.setAttribute("d", d);
@@ -334,12 +411,12 @@ function drawRopes() {
       const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
       path.setAttribute("d", d);
       path.setAttribute("stroke", color);
-      const animClass = st === "inprogress" || st === "almost" ? "rope-animated" : "";
+      const animClass = !fromIsLogic && (st === "inprogress" || st === "almost") ? "rope-animated" : "";
       const mysteryClass = isMysteryRope ? "rope-mystery" : "";
       const flickerClass = isFlickerRope ? "rope-flicker" : "";
       path.setAttribute(
         "class",
-        `rope-path ${animClass} ${mysteryClass} ${flickerClass} ${pollClass}`.trim()
+        `rope-path ${animClass} ${mysteryClass} ${flickerClass} ${pollClass} ${logicRopeClass}`.trim()
       );
       ropesSvg.appendChild(path);
     });
@@ -434,8 +511,8 @@ function focusFirstCard() {
 
   const rect = viewport.getBoundingClientRect();
   scale = rect.width < 600 ? 0.85 : 1;
-  const cardCenterX = (Number(target.x) || 0) + 122;
-  const cardCenterY = (Number(target.y) || 0) + 90;
+  const cardCenterX = (Number(target.x) || 0) + (target.kind === "logic" ? 74 : 122);
+  const cardCenterY = (Number(target.y) || 0) + (target.kind === "logic" ? 38 : 90);
 
   panX = Math.round(rect.width / 2 - cardCenterX * scale);
   panY = Math.round(rect.height / 2 - cardCenterY * scale);
@@ -475,6 +552,93 @@ viewport.addEventListener(
 document.getElementById("btn-zoom-in").addEventListener("click", () => setZoom(scale * 1.15));
 document.getElementById("btn-zoom-out").addEventListener("click", () => setZoom(scale / 1.15));
 document.getElementById("btn-focus-first").addEventListener("click", focusFirstCard);
+
+// Active Polls Menu
+function renderPollsModal() {
+  const list = document.getElementById("polls-list");
+  if (!list) return;
+
+  const activeGroups = getActivePollGroups();
+  const votedGroups = getVotedGroups();
+
+  if (activeGroups.length === 0) {
+    list.innerHTML = `<p>No active polls right now. Add the same Poll Group to 2 or more cards to start one.</p>`;
+    return;
+  }
+
+  list.innerHTML = "";
+  activeGroups.forEach(([group, members]) => {
+    const counts = members.map((m) => getVotesForNode(m));
+    const maxVotes = Math.max(...counts);
+    const hasLeader = maxVotes > 0 && counts.filter((v) => v === maxVotes).length === 1;
+    const alreadyVoted = Boolean(votedGroups[group]);
+    const myChoice = votedGroups[group];
+
+    const box = document.createElement("div");
+    box.className = "poll-group-card";
+
+    const title = document.createElement("div");
+    title.className = "poll-group-title";
+    title.innerHTML = `<span>${group}</span><span>${members.length} options</span>`;
+    box.appendChild(title);
+
+    members.forEach((node) => {
+      const votes = getVotesForNode(node);
+      const isLeader = hasLeader && votes === maxVotes;
+      const isMyChoice = alreadyVoted && String(myChoice) === String(node.id);
+
+      const row = document.createElement("div");
+      row.className = `poll-option-row${isLeader ? " is-leader" : ""}`;
+
+      const info = document.createElement("div");
+      info.className = "poll-option-info";
+      info.innerHTML = `
+        <div class="poll-option-name">${isLeader ? "👑 " : ""}${node.titulo} (#${node.id})</div>
+        <div class="poll-option-votes">${votes} vote${votes === 1 ? "" : "s"}</div>
+      `;
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = isMyChoice ? "primary" : "";
+      btn.disabled = alreadyVoted;
+      btn.textContent = isMyChoice ? "✅ Voted" : alreadyVoted ? "Voted" : "🗳️ Vote";
+      btn.addEventListener("click", async () => {
+        if (hasVotedInGroup(group)) return;
+        btn.disabled = true;
+        try {
+          const voteDocRef = doc(db, ...ROADMAP_DOC_REF_PATH, "votes", String(node.id));
+          await setDoc(
+            voteDocRef,
+            {
+              pollGroup: group,
+              votes: increment(1),
+              updatedAt: Date.now()
+            },
+            { merge: true }
+          );
+          markGroupVoted(group, node.id);
+          renderPollsModal();
+          showToast("Vote recorded!");
+        } catch (err) {
+          console.error("Vote error:", err);
+          btn.disabled = false;
+          showToast("Could not record vote. Check Firestore rules.");
+        }
+      });
+
+      row.appendChild(info);
+      row.appendChild(btn);
+      box.appendChild(row);
+    });
+
+    list.appendChild(box);
+  });
+}
+
+document.getElementById("btn-polls").addEventListener("click", () => {
+  renderPollsModal();
+  openModal("polls-modal");
+});
 
 btnLogin.addEventListener("click", () => {
   openModal("login-modal");
@@ -522,9 +686,18 @@ function renderLinksCheckboxes(currentId, selectedIds) {
     const label = document.createElement("label");
     label.className = "link-chip";
     const checked = selectedIds.includes(n.id) ? "checked" : "";
-    label.innerHTML = `<input type="checkbox" value="${n.id}" ${checked} /> ${n.id} · ${n.titulo}`;
+    const text = n.kind === "logic"
+      ? `${n.id} · [${n.logicGate || "AND"}] ${n.titulo}`
+      : `${n.id} · ${n.titulo}`;
+    label.innerHTML = `<input type="checkbox" value="${n.id}" ${checked} /> ${text}`;
     box.appendChild(label);
   });
+}
+
+function toggleFormKindFields(kind) {
+  const isLogic = kind === "logic";
+  document.getElementById("f-standard-fields").style.display = isLogic ? "none" : "block";
+  document.getElementById("f-logic-fields").style.display = isLogic ? "block" : "none";
 }
 
 function setMysterySelect(value) {
@@ -535,16 +708,30 @@ function setMysterySelect(value) {
 document.getElementById("btn-add").addEventListener("click", () => {
   if (!isAdmin) return;
   editingOriginalId = null;
+  creatingKind = "card";
+  toggleFormKindFields("card");
   document.getElementById("form-title").textContent = "Add New Card";
   document.getElementById("f-id").value = roadmapData.nodes.length === 0 ? "1" : `n${roadmapData.nodes.length + 1}`;
   document.getElementById("f-name").value = "";
   document.getElementById("f-title").value = "";
   document.getElementById("f-status").value = "later";
   setMysterySelect("none");
-  const pollInput = document.getElementById("f-poll-group");
-  if (pollInput) pollInput.value = "";
+  document.getElementById("f-poll-group").value = "";
   document.getElementById("f-desc").value = "";
   document.getElementById("f-full-desc").value = "";
+  renderLinksCheckboxes(null, []);
+  openModal("form-modal");
+});
+
+document.getElementById("btn-add-logic").addEventListener("click", () => {
+  if (!isAdmin) return;
+  editingOriginalId = null;
+  creatingKind = "logic";
+  toggleFormKindFields("logic");
+  document.getElementById("form-title").textContent = "Add Logic Card";
+  document.getElementById("f-id").value = `logic_${roadmapData.nodes.length + 1}`;
+  document.getElementById("f-logic-gate").value = "AND";
+  document.getElementById("f-logic-label").value = "AND";
   renderLinksCheckboxes(null, []);
   openModal("form-modal");
 });
@@ -554,16 +741,25 @@ document.getElementById("btn-open-edit").addEventListener("click", () => {
   const node = roadmapData.nodes.find((n) => String(n.id) === String(activeDetailId));
   if (!node) return;
   editingOriginalId = node.id;
-  document.getElementById("form-title").textContent = `Edit Card (${node.id})`;
+  creatingKind = node.kind === "logic" ? "logic" : "card";
+  toggleFormKindFields(creatingKind);
+
   document.getElementById("f-id").value = node.id;
-  document.getElementById("f-name").value = node.nome;
-  document.getElementById("f-title").value = node.titulo;
-  document.getElementById("f-status").value = normalizeStatus(node.status);
-  setMysterySelect(node.mystery);
-  const pollInput = document.getElementById("f-poll-group");
-  if (pollInput) pollInput.value = node.pollGroup || "";
-  document.getElementById("f-desc").value = node.resumo || "";
-  document.getElementById("f-full-desc").value = node.descricao || "";
+  if (creatingKind === "logic") {
+    document.getElementById("form-title").textContent = `Edit Logic Card (${node.id})`;
+    document.getElementById("f-logic-gate").value = String(node.logicGate || "AND").toUpperCase();
+    document.getElementById("f-logic-label").value = node.titulo || node.logicGate || "AND";
+  } else {
+    document.getElementById("form-title").textContent = `Edit Card (${node.id})`;
+    document.getElementById("f-name").value = node.nome;
+    document.getElementById("f-title").value = node.titulo;
+    document.getElementById("f-status").value = normalizeStatus(node.status);
+    setMysterySelect(node.mystery);
+    document.getElementById("f-poll-group").value = node.pollGroup || "";
+    document.getElementById("f-desc").value = node.resumo || "";
+    document.getElementById("f-full-desc").value = node.descricao || "";
+  }
+
   renderLinksCheckboxes(node.id, node.conexoes || []);
   openModal("form-modal");
 });
@@ -588,6 +784,54 @@ document.getElementById("btn-save-form").addEventListener("click", async () => {
   if (!isAdmin) return;
   const rawId = document.getElementById("f-id").value.trim().replace(/\s+/g, "_");
   const id = rawId || `n${Date.now()}`;
+  const conexoes = [...document.querySelectorAll("#f-links-box input:checked")].map((i) => i.value);
+
+  if (creatingKind === "logic") {
+    const logicGate = String(document.getElementById("f-logic-gate").value || "AND").toUpperCase();
+    const titulo = document.getElementById("f-logic-label").value.trim() || logicGate;
+
+    if (editingOriginalId) {
+      const idx = roadmapData.nodes.findIndex((n) => n.id === editingOriginalId);
+      if (idx !== -1) {
+        const prev = roadmapData.nodes[idx];
+        roadmapData.nodes[idx] = {
+          ...prev,
+          id,
+          kind: "logic",
+          logicGate,
+          titulo,
+          conexoes
+        };
+        if (editingOriginalId !== id) {
+          roadmapData.nodes.forEach((n) => {
+            n.conexoes = (n.conexoes || []).map((c) => (c === editingOriginalId ? id : c));
+          });
+        }
+      }
+      closeModals();
+      await saveCloud("Logic card updated!");
+      return;
+    }
+
+    if (roadmapData.nodes.some((n) => n.id === id)) {
+      alert("A card with this ID already exists.");
+      return;
+    }
+
+    roadmapData.nodes.push({
+      id,
+      kind: "logic",
+      logicGate,
+      titulo,
+      conexoes,
+      x: Math.round(-panX / scale + 180),
+      y: Math.round(-panY / scale + 180)
+    });
+    closeModals();
+    await saveCloud("Logic card published!");
+    return;
+  }
+
   const nome = document.getElementById("f-name").value.trim() || "Feature";
   const titulo = document.getElementById("f-title").value.trim() || "Untitled";
   const status = document.getElementById("f-status").value;
@@ -595,7 +839,6 @@ document.getElementById("btn-save-form").addEventListener("click", async () => {
   const pollGroup = document.getElementById("f-poll-group")?.value.trim() || "";
   const resumo = document.getElementById("f-desc").value.trim() || "No summary yet.";
   const descricao = document.getElementById("f-full-desc").value.trim();
-  const conexoes = [...document.querySelectorAll("#f-links-box input:checked")].map((i) => i.value);
 
   if (editingOriginalId) {
     const idx = roadmapData.nodes.findIndex((n) => n.id === editingOriginalId);
@@ -604,6 +847,7 @@ document.getElementById("btn-save-form").addEventListener("click", async () => {
       roadmapData.nodes[idx] = {
         ...prev,
         id,
+        kind: "card",
         nome,
         titulo,
         status,
@@ -628,6 +872,7 @@ document.getElementById("btn-save-form").addEventListener("click", async () => {
     }
     roadmapData.nodes.push({
       id,
+      kind: "card",
       nome,
       titulo,
       status,
@@ -644,68 +889,28 @@ document.getElementById("btn-save-form").addEventListener("click", async () => {
   }
 });
 
-function syncDetailPollUI(node) {
-  const box = document.getElementById("m-poll-box");
-  const label = document.getElementById("m-poll-votes");
-  const btnVote = document.getElementById("btn-vote-card");
-  if (!box || !label || !btnVote) return;
+function openDetailModal(node) {
+  activeDetailId = node.id;
 
-  const group = String(node.pollGroup || "").trim();
-  if (!group) {
-    box.style.display = "none";
+  if (node.kind === "logic") {
+    const isOn = Boolean(evaluateLogicStates().get(String(node.id)));
+    const gate = String(node.logicGate || "AND").toUpperCase();
+    document.getElementById("m-banner").style.background = isOn
+      ? "linear-gradient(135deg, #14532d, #22c55e)"
+      : "linear-gradient(135deg, #090b0f, #27272a)";
+    document.getElementById("m-name").textContent = `LOGIC GATE · #${node.id}`;
+    document.getElementById("m-title").textContent = node.titulo || gate;
+    document.getElementById("m-desc").textContent = `Gate: ${gate}. Turns ON when its incoming parent cards satisfy ${gate} (working = true).`;
+    document.getElementById("m-full-desc-box").style.display = "none";
+
+    const badge = document.getElementById("m-badge");
+    badge.textContent = isOn ? "ON" : "OFF";
+    badge.style.background = isOn ? "#22c55e" : "#ffffff";
+    badge.style.color = "#090b0f";
+    openModal("detail-modal");
     return;
   }
 
-  const votes = getVotesForNode(node);
-  const alreadyVoted = hasVotedInGroup(group);
-  const myChoice = getVotedGroups()[group];
-
-  box.style.display = "flex";
-  label.textContent = `Poll "${group}": ${votes} vote${votes === 1 ? "" : "s"}`;
-
-  if (alreadyVoted) {
-    btnVote.disabled = true;
-    btnVote.textContent = String(myChoice) === String(node.id) ? "✅ Voted" : "Poll voted";
-  } else {
-    btnVote.disabled = false;
-    btnVote.textContent = "🗳️ Vote";
-  }
-}
-
-document.getElementById("btn-vote-card")?.addEventListener("click", async () => {
-  if (!activeDetailId) return;
-  const node = roadmapData.nodes.find((n) => String(n.id) === String(activeDetailId));
-  if (!node) return;
-
-  const group = String(node.pollGroup || "").trim();
-  if (!group || hasVotedInGroup(group)) return;
-
-  const btnVote = document.getElementById("btn-vote-card");
-  if (btnVote) btnVote.disabled = true;
-
-  try {
-    const voteDocRef = doc(db, ...ROADMAP_DOC_REF_PATH, "votes", String(node.id));
-    await setDoc(
-      voteDocRef,
-      {
-        pollGroup: group,
-        votes: increment(1),
-        updatedAt: Date.now()
-      },
-      { merge: true }
-    );
-    markGroupVoted(group, node.id);
-    syncDetailPollUI(node);
-    showToast("Vote recorded!");
-  } catch (err) {
-    console.error("Vote error:", err);
-    if (btnVote) btnVote.disabled = false;
-    showToast("Could not record vote. Check Firestore rules.");
-  }
-});
-
-function openDetailModal(node) {
-  activeDetailId = node.id;
   const st = normalizeStatus(node.status);
   const isRedactedForVisitor = node.mystery === "redacted" && !isAdmin;
 
@@ -732,7 +937,6 @@ function openDetailModal(node) {
   badge.style.background = STATUS_COLOR[st] || "#98a2b3";
   badge.style.color = st === "working" || st === "bugs" || st === "almost" ? "#0b0f14" : "#fff";
 
-  syncDetailPollUI(node);
   openModal("detail-modal");
 }
 
