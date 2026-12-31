@@ -220,11 +220,6 @@ button.danger:hover {
   z-index: 50;
   transform: scale(1.03);
 }
-
-.card.mystery-faded {
-  opacity: 0.22;
-  filter: blur(2px) saturate(0.5);
-}
 /* Descendentes com fade: o pai continua visível, os filhos/netos somem */
 .card.mystery-faded {
   opacity: 0.22;
@@ -546,6 +541,17 @@ button.danger:hover {
 }
 
 .toast.show { opacity: 1; }
+
+.rope-poll-winner {
+  stroke-width: 5.5;
+  opacity: 1;
+  filter: brightness(1.35) drop-shadow(0 0 8px rgba(255, 255, 255, 0.35));
+}
+
+.rope-poll-loser {
+  opacity: 0.22;
+}
+
 
 @media (max-width: 720px) {
   .legend {
