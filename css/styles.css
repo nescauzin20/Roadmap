@@ -16,13 +16,15 @@
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
+html,
 body {
   font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
   background: var(--bg);
   color: var(--text);
   overflow: hidden;
   height: 100dvh;
-  width: 100vw;
+  width: 100%;
+  max-width: 100%;
   user-select: none;
 }
 
@@ -32,28 +34,30 @@ body.modal-open #viewport {
 
 .topbar {
   position: fixed;
-  top: 12px;
-  left: 12px;
-  right: 12px;
+  top: 10px;
+  left: 10px;
+  right: 10px;
   z-index: 100;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  background: rgba(23, 27, 34, 0.92);
+  gap: 8px;
+  background: rgba(23, 27, 34, 0.94);
   backdrop-filter: blur(10px);
   border: 1px solid var(--border);
   border-radius: 14px;
-  padding: 10px 14px;
+  padding: 10px 12px;
+  max-width: calc(100% - 20px);
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   font-weight: 700;
-  font-size: 15px;
+  font-size: 14px;
+  min-width: 0;
 }
 
 .sync-pill {
@@ -64,6 +68,7 @@ body.modal-open #viewport {
   border: 1px solid rgba(59, 130, 246, 0.35);
   padding: 2px 8px;
   border-radius: 999px;
+  white-space: nowrap;
 }
 
 .sync-pill.admin {
@@ -97,6 +102,7 @@ body.modal-open #viewport {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  max-width: 100%;
 }
 
 .admin-only { display: none; }
@@ -112,6 +118,7 @@ button {
   font-weight: 600;
   cursor: pointer;
   transition: 0.15s ease;
+  white-space: nowrap;
 }
 
 button:hover { border-color: #4a5568; background: #262e3c; }
@@ -143,6 +150,7 @@ button.danger:hover {
   background-size: 26px 26px;
   position: relative;
   touch-action: none;
+  overflow: hidden;
 }
 
 #viewport:active { cursor: grabbing; }
@@ -291,7 +299,7 @@ button.danger:hover {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  width: 100vw;
+  width: 100%;
   height: 100dvh;
   background: rgba(0, 0, 0, 0.72);
   display: none;
@@ -308,7 +316,7 @@ button.danger:hover {
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
-  width: min(500px, calc(100vw - 24px));
+  width: min(500px, calc(100% - 24px));
   max-height: calc(100dvh - 24px);
   overflow-y: auto;
   overflow-x: hidden;
@@ -479,3 +487,30 @@ button.danger:hover {
 }
 
 .toast.show { opacity: 1; }
+
+@media (max-width: 720px) {
+  .legend {
+    display: none;
+  }
+
+  .topbar {
+    gap: 6px;
+    padding: 8px 10px;
+  }
+
+  .controls {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+
+  .controls::-webkit-scrollbar {
+    display: none;
+  }
+
+  button {
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+}
