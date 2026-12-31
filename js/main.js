@@ -102,15 +102,39 @@ async function saveCloud(msg = "Saved for everyone!") {
   showToast(msg);
 }
 
-function getFadedChildIds() {
+function getFadedDescendantIds() {
+  const byId = new Map(roadmapData.nodes.map((n) => [String(n.id), n]));
   const faded = new Set();
-  roadmapData.nodes.forEach((node) => {
-    if (node.mystery === "fade_children") {
-      (node.conexoes || []).forEach((targetId) => faded.add(targetId));
+
+  roadmapData.nodes.forEach((root) => {
+    if (root.mystery !== "fade_children") return;
+
+    const queue = [...(root.conexoes || []).map(String)];
+    const visited = new Set();
+
+    while (queue.length > 0) {
+      const currentId = queue.shift();
+      if (visited.has(currentId)) continue;
+      visited.add(currentId);
+
+      // Não apaga o próprio card que originou o mistério
+      if (currentId !== String(root.id)) {
+        faded.add(currentId);
+      }
+
+      const currentNode = byId.get(currentId);
+      if (currentNode?.conexoes) {
+        currentNode.conexoes.forEach((nextId) => {
+          const nextStr = String(nextId);
+          if (!visited.has(nextStr)) queue.push(nextStr);
+        });
+      }
     }
   });
+
   return faded;
 }
+
 
 function render() {
   cardsLayer.innerHTML = "";
