@@ -193,6 +193,11 @@ button.danger:hover {
   animation: dash 1.2s linear infinite;
 }
 
+.rope-mystery {
+  opacity: 0.28;
+  stroke-dasharray: 4 10;
+}
+
 @keyframes dash { to { stroke-dashoffset: -16; } }
 
 .card {
@@ -204,7 +209,7 @@ button.danger:hover {
   overflow: hidden;
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
   cursor: pointer;
-  transition: transform 0.12s ease, box-shadow 0.15s ease;
+  transition: transform 0.12s ease, box-shadow 0.15s ease, opacity 0.6s ease, filter 0.6s ease;
   touch-action: none;
 }
 
@@ -214,6 +219,27 @@ button.danger:hover {
   cursor: grabbing;
   z-index: 50;
   transform: scale(1.03);
+}
+
+.card.mystery-faded {
+  opacity: 0.22;
+  filter: blur(2px) saturate(0.5);
+}
+
+.card.mystery-faded:hover {
+  opacity: 0.72;
+  filter: blur(0px) saturate(0.9);
+}
+
+.card.mystery-flicker .card-banner {
+  animation: signalFlicker 3.2s infinite;
+}
+
+@keyframes signalFlicker {
+  0%, 92%, 100% { opacity: 1; }
+  94% { opacity: 0.35; }
+  96% { opacity: 0.85; }
+  98% { opacity: 0.25; }
 }
 
 .pin {
