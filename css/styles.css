@@ -174,13 +174,12 @@ button.danger:hover:not(:disabled) {
   pointer-events: none;
   overflow: visible;
 }
-
 .rope-path {
   fill: none;
   stroke-width: 3.5;
   stroke-linecap: round;
-  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.55));
 }
+
 
 .rope-shadow {
   fill: none;
@@ -668,6 +667,13 @@ button.danger:hover:not(:disabled) {
 .rope-poll-loser {
   opacity: 0.22;
 }
+
+body.tab-hidden .rope-animated,
+body.tab-hidden .rope-flicker,
+body.tab-hidden .card.mystery-flicker .card-banner {
+  animation-play-state: paused !important;
+}
+
 
 @media (max-width: 720px) {
   .legend {
