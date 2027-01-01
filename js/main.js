@@ -40,6 +40,7 @@ let editMode = false;
 let activeDetailId = null;
 let editingOriginalId = null;
 let creatingKind = "card";
+let toastTimer = null;
 
 let panX = 0;
 let panY = 0;
@@ -60,6 +61,10 @@ const ropesSvg = document.getElementById("ropes");
 const syncStatus = document.getElementById("sync-status");
 const btnEdit = document.getElementById("btn-edit");
 const btnLogin = document.getElementById("btn-login");
+
+document.addEventListener("visibilitychange", () => {
+  document.body.classList.toggle("tab-hidden", document.hidden);
+});
 
 function getVotedGroups() {
   try {
@@ -208,7 +213,6 @@ function getFadedDescendantIds() {
 }
 
 function evaluateLogicStates() {
-  const byId = new Map(roadmapData.nodes.map((n) => [String(n.id), n]));
   const incomingById = new Map();
 
   roadmapData.nodes.forEach((from) => {
@@ -354,14 +358,14 @@ function render() {
     cardsLayer.appendChild(el);
   });
 
-  drawRopes();
+  drawRopes(logicStates);
 }
 
-function drawRopes() {
+function drawRopes(precomputedLogicStates = null) {
   ropesSvg.innerHTML = "";
   const byId = Object.fromEntries(roadmapData.nodes.map((n) => [String(n.id), n]));
   const pollStateById = getPollStateByCardId();
-  const logicStates = evaluateLogicStates();
+  const logicStates = precomputedLogicStates || evaluateLogicStates();
 
   roadmapData.nodes.forEach((from) => {
     if (!from.conexoes) return;
@@ -553,7 +557,6 @@ document.getElementById("btn-zoom-in").addEventListener("click", () => setZoom(s
 document.getElementById("btn-zoom-out").addEventListener("click", () => setZoom(scale / 1.15));
 document.getElementById("btn-focus-first").addEventListener("click", focusFirstCard);
 
-// Active Polls Menu
 function renderPollsModal() {
   const list = document.getElementById("polls-list");
   if (!list) return;
@@ -968,9 +971,14 @@ function closeModals() {
 
 function showToast(msg) {
   const t = document.getElementById("toast");
+  if (!t) return;
   t.textContent = msg;
   t.classList.add("show");
-  setTimeout(() => t.classList.remove("show"), 2600);
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    t.classList.remove("show");
+    toastTimer = null;
+  }, 2600);
 }
 
 document.querySelectorAll("[data-close-modal]").forEach((btn) => {
